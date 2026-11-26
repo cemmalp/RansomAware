@@ -1,0 +1,85 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "ransomaware"
+version = "0.1.0"
+description = "Yapay zekâ ajanları ile fidye yazılımlarının statik ve dinamik analizi (TÜBİTAK 2209-A)"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "Proprietary" }
+authors = [{ name = "Rojhat Cem Alparslan" }]
+dependencies = [
+    "anthropic>=1.0",
+    "pydantic>=2.7",
+    "pydantic-settings>=2.3",
+    "python-dotenv>=1.0",
+    "pefile>=2024.8.26",
+    "numpy>=1.26",
+    "scikit-learn>=1.5",
+    "joblib>=1.4",
+    "typer>=0.12",
+]
+
+[project.optional-dependencies]
+xgboost = ["xgboost>=2.1"]
+yara = ["yara-python>=4.5"]
+tlsh = ["py-tlsh>=4.7"]
+ui = ["streamlit>=1.38"]
+dev = [
+    "pytest>=8.3",
+    "pytest-cov>=5.0",
+    "ruff>=0.7",
+    "mypy>=1.13",
+]
+
+[project.scripts]
+ransomaware = "ransomaware.cli:app"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ransomaware"]
+
+# ---------------------------------------------------------------- ruff
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W", "F",   # pycodestyle / pyflakes
+    "I",             # isort
+    "B",             # bugbear
+    "UP",            # pyupgrade
+    "SIM",           # simplify
+    "N",             # naming
+    "S",             # bandit (güvenlik)
+    "RUF",
+    "PTH",           # pathlib
+]
+ignore = [
+    "RUF001", "RUF002", "RUF003",  # Türkçe karakterler
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106", "S311"]
+
+# ---------------------------------------------------------------- mypy
+[tool.mypy]
+python_version = "3.11"
+strict = true
+mypy_path = "src"
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = ["pefile", "sklearn.*", "joblib", "xgboost", "yara", "tlsh", "streamlit"]
+ignore_missing_imports = true
+
+# ---------------------------------------------------------------- pytest
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+markers = [
+    "windows_pe: Windows sistem PE dosyalarına ihtiyaç duyan testler",
+]

@@ -1,0 +1,180 @@
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from ransomaware.agents import LLMConfig, SupervisorAgent, WorkerAgent
+from ransomaware.agents.evidence_view import EvidenceTools
+from ransomaware.agents.llm import FALLBACK_BETA
+from ransomaware.config import Settings
+from ransomaware.decision import apply_guardrails, model_policy
+from ransomaware.domain import AnalysisMode, Evidence, RiskLevel
+from ransomaware.dynamic import LocalReportStore
+from ransomaware.ingest import SampleResolver
+from ransomaware.pipeline import AnalysisPipeline
+from ransomaware.static import StaticAnalyzer
+from tests.conftest import make_evidence
+from tests.fakes import (
+    FakeClient,
+    refusal_response,
+    supervisor_payload,
+    text_response,
+    tool_response,
+    worker_payload,
+)
+
+CFG = LLMConfig(model="claude-opus-5-5", effort="medium", max_tokens=4000)
+
+
+def _pipeline(settings: Settings, client: Any) -> AnalysisPipeline:
+    return AnalysisPipeline(
+        settings,
+        resolver=SampleResolver(settings.quarantine_dir, max_bytes=settings.max_file_bytes),
+        analyzer=StaticAnalyzer(),
+        reports=LocalReportStore(settings.reports_dir),
+        worker=WorkerAgent(client, CFG, max_tool_turns=4),
+        supervisor=SupervisorAgent(client, CFG),
+    )
+
+
+# --------------------------------------------------------------------------- karar kuralları
+
+
+def test_guardrail_blocks_safe_with_high_finding(settings: Settings) -> None:
+    level, notes = apply_guardrails(RiskLevel.SAFE, make_evidence(probability=0.05), settings)
+    assert level is RiskLevel.UNCERTAIN
+    assert notes
+
+
+def test_guardrail_blocks_safe_without_model(settings: Settings) -> None:
+    ev = make_evidence(probability=None, high_finding=False)
+    assert apply_guardrails(RiskLevel.SAFE, ev, settings)[0] is RiskLevel.UNCERTAIN
+
+
+def test_guardrail_allows_well_supported_safe(settings: Settings) -> None:
+    ev = make_evidence(probability=0.03, high_finding=False)
+    assert apply_guardrails(RiskLevel.SAFE, ev, settings) == (RiskLevel.SAFE, [])
+
+
+def test_guardrail_never_lowers_risk(settings: Settings) -> None:
+    ev = make_evidence(probability=0.01, high_finding=False)
+    assert apply_guardrails(RiskLevel.HIGH_RISK, ev, settings)[0] is RiskLevel.HIGH_RISK
+
+
+@pytest.mark.parametrize(
+    ("p", "expected"),
+    [
+        (0.95, RiskLevel.HIGH_RISK),
+        (0.6, RiskLevel.SUSPICIOUS),
+        (0.3, RiskLevel.UNCERTAIN),
+        (0.1, RiskLevel.SAFE),
+    ],
+)
+def test_model_policy(settings: Settings, p: float, expected: RiskLevel) -> None:
+    assert model_policy(make_evidence(probability=p).prediction, settings) is expected
+
+
+# --------------------------------------------------------------------------- araçlar
+
+
+def test_tool_outputs_are_wrapped_as_untrusted() -> None:
+    tools = EvidenceTools(make_evidence())
+    content, is_error = tools.run("get_finding_evidence", {"finding_id": "S-recovery_inhibition"})
+    assert not is_error
+    assert content.startswith("<untrusted_evidence>")
+    assert "vssadmin" in content
+    _, is_error = tools.run("get_finding_evidence", {"finding_id": "nope"})
+    assert is_error
+
+
+# --------------------------------------------------------------------------- Worker
+
+
+def test_worker_tool_loop_and_request_shape() -> None:
+    client = FakeClient(
+        tool_response(("list_findings", {"source": "all"}), ("get_model_prediction", {})),
+        text_response(worker_payload()),
+    )
+    result = WorkerAgent(client, CFG, max_tool_turns=4).assess(make_evidence())  # type: ignore[arg-type]
+
+    assert result.risk_level is RiskLevel.HIGH_RISK
+    first, second = client.calls
+    assert first["fallbacks"] == "default"
+    assert first["betas"] == [FALLBACK_BETA]
+    assert first["output_config"]["format"]["type"] == "json_schema"
+    assert "thinking" not in first
+    # İkinci çağrıda iki tool_result tek bir user mesajında dönmeli
+    tool_results = second["messages"][-1]["content"]
+    assert [r["tool_use_id"] for r in tool_results] == ["toolu_0", "toolu_1"]
+
+
+# --------------------------------------------------------------------------- analiz hattı
+
+
+def _decide(settings: Settings, client: FakeClient, ev: Evidence, mode: AnalysisMode):  # type: ignore[no-untyped-def]
+    return _pipeline(settings, client).decide(ev, mode)
+
+
+def test_dual_agent_retries_with_feedback(settings: Settings) -> None:
+    client = FakeClient(
+        text_response(worker_payload(ids=["S-does-not-exist"])),
+        text_response(
+            supervisor_payload(approved=False, more=True, feedback="Gerçek kimlik kullan")
+        ),
+        text_response(worker_payload()),
+        text_response(supervisor_payload()),
+    )
+    result = _decide(settings, client, make_evidence(), AnalysisMode.DUAL_AGENT)
+
+    assert result.risk_level is RiskLevel.HIGH_RISK
+    assert result.rounds == 2
+    assert "S-does-not-exist" in client.calls[1]["messages"][0]["content"]
+    assert "Gerçek kimlik kullan" in client.calls[2]["messages"][0]["content"]
+
+
+def test_dual_agent_unapproved_is_uncertain(settings: Settings) -> None:
+    client = FakeClient(
+        text_response(worker_payload()),
+        text_response(supervisor_payload(approved=False, more=False)),
+    )
+    result = _decide(settings, client, make_evidence(), AnalysisMode.DUAL_AGENT)
+    assert result.risk_level is RiskLevel.UNCERTAIN
+    assert any("onaylamadı" in n for n in result.notes)
+
+
+def test_refusal_becomes_uncertain(settings: Settings) -> None:
+    result = _decide(
+        settings, FakeClient(refusal_response()), make_evidence(), AnalysisMode.SINGLE_AGENT
+    )
+    assert result.risk_level is RiskLevel.UNCERTAIN
+    assert any("reddetti" in n for n in result.notes)
+
+
+def test_safe_from_agent_is_overridden_by_guardrail(settings: Settings) -> None:
+    client = FakeClient(text_response(worker_payload(risk="guvenli", ids=[])))
+    result = _decide(settings, client, make_evidence(probability=0.9), AnalysisMode.SINGLE_AGENT)
+    assert result.risk_level is RiskLevel.UNCERTAIN
+    assert "düzeltildi" in result.notes[0]
+
+
+def test_model_only_mode_needs_no_client(settings: Settings) -> None:
+    result = _decide(
+        settings, FakeClient(), make_evidence(probability=0.95), AnalysisMode.MODEL_ONLY
+    )
+    assert result.risk_level is RiskLevel.HIGH_RISK
+
+
+def test_end_to_end_local_file_model_only(settings: Settings, tmp_path: Path) -> None:
+    p = tmp_path / "script.txt"
+    p.write_bytes(b"vssadmin delete shadows /all /quiet")
+    pipeline = AnalysisPipeline(
+        settings,
+        resolver=SampleResolver(settings.quarantine_dir, max_bytes=settings.max_file_bytes),
+        analyzer=StaticAnalyzer(),
+        reports=LocalReportStore(settings.reports_dir),
+    )
+    result = pipeline.analyze(str(p), AnalysisMode.MODEL_ONLY)
+    assert result.risk_level is RiskLevel.UNCERTAIN  # model yok → belirsiz
+    assert any(f.id == "S-recovery_inhibition" for f in result.evidence.findings)

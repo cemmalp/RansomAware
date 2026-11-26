@@ -1,0 +1,224 @@
+"""Komut satırı arayüzü.
+
+ransomaware analyze <yol|url> [--mode dual|single|model] [--json]
+ransomaware build-dataset --samples-dir <dizin>
+ransomaware train [--split group|temporal]
+ransomaware evaluate
+ransomaware experiment --modes model,single,dual [--limit N]
+"""
+
+from __future__ import annotations
+
+import json
+from enum import StrEnum
+from pathlib import Path
+from typing import Annotated
+
+import typer
+from dotenv import load_dotenv
+
+from ransomaware.config import Settings, get_settings
+from ransomaware.domain import AnalysisMode, AnalysisResult, RiskLevel
+from ransomaware.dynamic import LocalReportStore
+from ransomaware.ingest import SourceError
+from ransomaware.log import configure_logging
+
+app = typer.Typer(
+    name="ransomaware",
+    help="RansomAware: fidye yazılımlarını çalıştırmadan önce analiz eder.",
+    no_args_is_help=True,
+)
+
+_DEFAULT_DATASET = Path("data/processed/dataset.jsonl")
+_RISK_COLORS = {
+    RiskLevel.SAFE: typer.colors.GREEN,
+    RiskLevel.SUSPICIOUS: typer.colors.YELLOW,
+    RiskLevel.HIGH_RISK: typer.colors.RED,
+    RiskLevel.UNCERTAIN: typer.colors.MAGENTA,
+}
+
+
+class SplitKind(StrEnum):
+    GROUP = "group"
+    TEMPORAL = "temporal"
+
+
+@app.callback()
+def _main(verbose: Annotated[bool, typer.Option("--verbose", "-v")] = False) -> None:
+    load_dotenv()
+    configure_logging("DEBUG" if verbose else "INFO")
+
+
+def _settings() -> Settings:
+    return get_settings()
+
+
+# --------------------------------------------------------------------------- analyze
+
+
+@app.command()
+def analyze(
+    target: Annotated[str, typer.Argument(help="Dosya yolu veya http(s) bağlantısı")],
+    mode: Annotated[AnalysisMode, typer.Option(help="Analiz modu")] = AnalysisMode.DUAL_AGENT,
+    as_json: Annotated[bool, typer.Option("--json", help="Sonucu JSON olarak yaz")] = False,
+) -> None:
+    """Bir dosyayı çalıştırmadan analiz eder ve risk değerlendirmesini gösterir."""
+    from ransomaware.pipeline import AnalysisPipeline
+
+    pipeline = AnalysisPipeline.from_settings(
+        _settings(), with_agents=mode is not AnalysisMode.MODEL_ONLY
+    )
+    try:
+        result = pipeline.analyze(target, mode)
+    except SourceError as exc:
+        typer.secho(f"Girdi hatası: {exc}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(2) from exc
+
+    if as_json:
+        typer.echo(result.model_dump_json(indent=2))
+    else:
+        _print_result(result)
+
+
+def _print_result(r: AnalysisResult) -> None:
+    e = r.evidence
+    typer.echo(f"Dosya   : {e.sample.display_name}")
+    typer.echo(f"SHA-256 : {e.sample.sha256}")
+    typer.secho(f"Sonuç   : {r.risk_level.label_tr}", fg=_RISK_COLORS[r.risk_level], bold=True)
+    if e.prediction:
+        typer.echo(f"Model   : %{e.prediction.probability * 100:.0f} ({e.prediction.model_name})")
+    typer.echo(f"Mod     : {r.mode.value}  tur={r.rounds}  süre={r.duration_s}s\n")
+    typer.echo(r.explanation + "\n")
+    if e.findings:
+        typer.echo("Bulgular:")
+        for f in e.findings:
+            typer.echo(f"  [{f.severity.value:>6}] {f.id}: {f.description}")
+    for note in r.notes:
+        typer.secho(f"Not: {note}", fg=typer.colors.BRIGHT_BLACK)
+
+
+# --------------------------------------------------------------------------- dataset
+
+
+@app.command("build-dataset")
+def build_dataset_cmd(
+    samples_dir: Annotated[Path, typer.Option(help="İzole ortamdaki örnek dizini")],
+    labels: Annotated[Path, typer.Option()] = Path("data/labels.csv"),
+    out: Annotated[Path, typer.Option()] = _DEFAULT_DATASET,
+) -> None:
+    """Etiketli örneklerden kanıt deposu ve özellik veri seti üretir."""
+    from ransomaware.ml.dataset import EvidenceStore, build_dataset, read_labels, save_jsonl
+    from ransomaware.static import StaticAnalyzer
+
+    s = _settings()
+    rows = read_labels(labels)
+    n = save_jsonl(
+        build_dataset(
+            rows,
+            samples_dir=samples_dir,
+            analyzer=StaticAnalyzer(),
+            reports=LocalReportStore(s.reports_dir),
+            evidence_store=EvidenceStore(s.evidence_dir),
+        ),
+        out,
+    )
+    typer.echo(f"{n}/{len(rows)} kayıt yazıldı: {out}")
+
+
+# --------------------------------------------------------------------------- train / evaluate
+
+
+@app.command()
+def train(
+    dataset: Annotated[Path, typer.Option()] = _DEFAULT_DATASET,
+    split: Annotated[SplitKind, typer.Option()] = SplitKind.GROUP,
+    test_size: Annotated[float, typer.Option(min=0.05, max=0.5)] = 0.2,
+    val_size: Annotated[float, typer.Option(min=0.05, max=0.5)] = 0.1,
+    seed: int = 42,
+) -> None:
+    """Modeli benzerlik gruplarına göre sızıntısız bölmeyle eğitir ve kaydeder."""
+    from ransomaware.ml import assign_groups, group_split, temporal_split, train_model
+    from ransomaware.ml.dataset import load_jsonl
+
+    s = _settings()
+    records = load_jsonl(dataset)
+    groups = assign_groups([r.imphash for r in records], [r.tlsh for r in records])
+    if split is SplitKind.TEMPORAL:
+        sp = temporal_split(
+            [r.first_seen for r in records], groups, test_size=test_size, val_size=val_size
+        )
+    else:
+        sp = group_split(
+            [r.label for r in records], groups, test_size=test_size, val_size=val_size, seed=seed
+        )
+    typer.echo(
+        f"{len(records)} örnek, {len(set(groups))} benzerlik grubu → "
+        f"eğitim={len(sp.train)} doğrulama={len(sp.val)} test={len(sp.test)}"
+    )
+    bundle = train_model(records, sp, seed=seed)
+    bundle.save(s.model_path)
+    typer.echo(f"Seçilen model: {bundle.model_name} (eşik {bundle.threshold:.2f})")
+    typer.echo(json.dumps(bundle.val_metrics, indent=2))
+    typer.echo(f"Kaydedildi: {s.model_path}")
+
+
+@app.command()
+def evaluate(dataset: Annotated[Path, typer.Option()] = _DEFAULT_DATASET) -> None:
+    """Kayıtlı modeli, eğitimde hiç kullanılmamış test kümesinde değerlendirir."""
+    from ransomaware.ml import ModelBundle, compute_metrics, per_family_recall
+    from ransomaware.ml.dataset import load_jsonl
+    from ransomaware.ml.training import to_matrix
+
+    s = _settings()
+    bundle = ModelBundle.load(s.model_path)
+    test_ids = set(bundle.test_sha256)
+    records = [r for r in load_jsonl(dataset) if r.sha256 in test_ids]
+    if not records:
+        typer.secho("Test kümesi boş.", fg=typer.colors.RED, err=True)
+        raise typer.Exit(1)
+    x, y = to_matrix(records)
+    pred = (bundle.predict_proba(x) >= bundle.threshold).astype(int).tolist()
+    report = {
+        **compute_metrics(y.tolist(), pred).summary(),
+        "family_recall": per_family_recall([r.family for r in records], y.tolist(), pred),
+    }
+    typer.echo(json.dumps(report, indent=2, ensure_ascii=False))
+
+
+# --------------------------------------------------------------------------- experiment
+
+
+@app.command()
+def experiment(
+    modes: Annotated[
+        str, typer.Option(help="Virgülle ayrılmış: model,single,dual")
+    ] = "model,single,dual",
+    dataset: Annotated[Path, typer.Option()] = _DEFAULT_DATASET,
+    out: Annotated[Path, typer.Option()] = Path("experiments/results.csv"),
+    limit: Annotated[int | None, typer.Option(min=1)] = None,
+    yes: Annotated[bool, typer.Option("--yes", "-y", help="API maliyeti onayını atla")] = False,
+) -> None:
+    """Tek ajan ve iki ajan yaklaşımlarını aynı test örneklerinde karşılaştırır."""
+    from ransomaware.experiment import run_experiment, summarize, write_csv
+    from ransomaware.ml import ModelBundle
+    from ransomaware.ml.dataset import EvidenceStore, load_jsonl
+    from ransomaware.pipeline import AnalysisPipeline
+
+    s = _settings()
+    mode_list = [AnalysisMode(m.strip()) for m in modes.split(",") if m.strip()]
+    test_ids = set(ModelBundle.load(s.model_path).test_sha256)
+    records = [r for r in load_jsonl(dataset) if r.sha256 in test_ids][:limit]
+
+    uses_agents = any(m is not AnalysisMode.MODEL_ONLY for m in mode_list)
+    if uses_agents and not yes:
+        typer.confirm(
+            f"{len(records)} örnek × {len(mode_list)} mod için Claude API çağrısı yapılacak "
+            "(ücretlidir). Devam edilsin mi?",
+            abort=True,
+        )
+
+    pipeline = AnalysisPipeline.from_settings(s, with_agents=uses_agents)
+    rows = run_experiment(pipeline, records, EvidenceStore(s.evidence_dir), mode_list)
+    write_csv(rows, out)
+    typer.echo(json.dumps(summarize(rows), indent=2, ensure_ascii=False))
+    typer.echo(f"Ayrıntılar: {out}")

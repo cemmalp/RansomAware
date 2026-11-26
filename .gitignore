@@ -1,0 +1,51 @@
+# ============================================================
+#  GÜVENLİK: Canlı zararlı yazılım örnekleri ASLA repoya girmez.
+#  Repoda yalnızca hash listeleri, etiketler, sandbox JSON raporları
+#  ve kod tutulur.
+# ============================================================
+samples/
+quarantine/
+data/raw/
+*.exe
+*.dll
+*.sys
+*.scr
+*.bin
+*.sample
+*.part
+*.malware
+*.infected
+*.zip
+*.7z
+*.rar
+
+# Üretilen veri ve modeller
+data/processed/*
+!data/processed/.gitkeep
+models/*
+!models/.gitkeep
+
+# Gizli anahtarlar
+.env
+*.key
+
+# Python / araçlar
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.ipynb_checkpoints/
+
+# Editör / OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
