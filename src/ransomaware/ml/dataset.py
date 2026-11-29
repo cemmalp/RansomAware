@@ -71,6 +71,26 @@ def read_labels(path: Path) -> list[LabelRow]:
     return unique
 
 
+LABEL_FIELDS = ("sha256", "family", "label", "source", "first_seen")
+
+
+def append_labels(path: Path, rows: Iterable[LabelRow]) -> int:
+    """Yeni etiketleri ekler; zaten etiketli hash'lere dokunmaz. Eklenen satır sayısını döndürür."""
+    existing = {r.sha256 for r in read_labels(path)} if path.is_file() else set()
+    new = [r for r in rows if r.sha256 not in existing]
+    if not new:
+        return 0
+    write_header = not path.is_file() or path.stat().st_size == 0
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", newline="", encoding="utf-8") as fh:
+        writer = csv.DictWriter(fh, fieldnames=LABEL_FIELDS)
+        if write_header:
+            writer.writeheader()
+        for r in new:
+            writer.writerow(r.model_dump(mode="json"))
+    return len(new)
+
+
 class EvidenceStore:
     def __init__(self, root: Path) -> None:
         self._root = root
@@ -90,7 +110,15 @@ class EvidenceStore:
 
 
 def _find_sample(samples_dir: Path, sha256: str) -> Path | None:
-    return next((p for p in samples_dir.glob(f"{sha256}*") if p.is_file()), None)
+    # MalwareBazaar'ın şifreli zip'leri (<sha256>.zip) örnek değildir; açılmış dosya aranır.
+    return next(
+        (
+            p
+            for p in sorted(samples_dir.glob(f"{sha256}*"))
+            if p.is_file() and p.suffix.lower() not in {".zip", ".part"}
+        ),
+        None,
+    )
 
 
 def build_dataset(

@@ -10,7 +10,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field
+from pydantic import AliasChoices, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 Effort = Literal["low", "medium", "high", "xhigh", "max"]
@@ -44,6 +44,20 @@ class Settings(BaseSettings):
     max_worker_tool_turns: int = Field(default=8, ge=1)
     max_supervision_rounds: int = Field(default=2, ge=1)
     use_refusal_fallbacks: bool = True
+
+    # --- Dış veri kaynakları -------------------------------------------------
+    malwarebazaar_auth_key: SecretStr | None = Field(
+        default=None, validation_alias=AliasChoices("MALWAREBAZAAR_AUTH_KEY")
+    )
+    triage_api_key: SecretStr | None = Field(
+        default=None, validation_alias=AliasChoices("TRIAGE_API_KEY")
+    )
+    triage_base_url: str = "https://tria.ge/api/v0/"
+    virustotal_api_key: SecretStr | None = Field(
+        default=None, validation_alias=AliasChoices("VIRUSTOTAL_API_KEY")
+    )
+    raw_reports_dir: Path = Path("data/reports/raw")
+    samples_dir: Path = Path("samples")
 
     # --- Karar eşikleri (model olasılığı) ------------------------------------
     safe_threshold: float = Field(default=0.20, ge=0.0, le=1.0)

@@ -13,7 +13,7 @@ from ransomaware.ml.training import ModelBundle
 
 class ModelPredictor:
     def __init__(self, bundle: ModelBundle) -> None:
-        if tuple(bundle.feature_names) != FEATURE_NAMES:
+        if not set(bundle.feature_names) <= set(FEATURE_NAMES):
             raise ValueError("Model, mevcut özellik şemasıyla eğitilmemiş. Modeli yeniden eğitin.")
         self._bundle = bundle
 
@@ -26,7 +26,7 @@ class ModelPredictor:
         return self._bundle.threshold
 
     def predict(self, features: dict[str, float]) -> ModelPrediction:
-        row = np.asarray([to_row(features)], dtype=np.float64)
+        row = np.asarray([to_row(features, tuple(self._bundle.feature_names))], dtype=np.float64)
         proba = float(self._bundle.predict_proba(row)[0])
         return ModelPrediction(
             probability=round(proba, 4),

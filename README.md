@@ -63,6 +63,19 @@ copy .env.example .env                   # ANTHROPIC_API_KEY değerini girin
 ransomaware analyze C:\Users\...\setup.exe
 ransomaware analyze C:\Users\...\setup.exe --mode model --json
 
+# Temiz bir makinede zararsız örnek toplama (dosyalar kopyalanmaz, yalnızca hash + kanıt)
+ransomaware collect-benign --root C:\Windows\System32 --root "C:\Program Files" --limit 2000
+
+# Zararlı örnek etiketleri ve hazır sandbox raporları
+# (.env: MALWAREBAZAAR_AUTH_KEY, TRIAGE_API_KEY, VIRUSTOTAL_API_KEY)
+ransomaware sources mb-import --signature Akira --family akira
+ransomaware sources mb-import --signature LockBit --family lockbit3
+ransomaware sources fetch-reports                       # Triage: yalnızca MEVCUT raporlar
+ransomaware sources fetch-reports --source virustotal   # VT davranış özeti (4 istek/dk)
+# Sandbox'ların aile kararları (aile adı, skor, aile YARA imzaları) etiket sızıntısını
+# önlemek için raporlara aktarılmaz; yalnızca gözlenen davranış saklanır.
+ransomaware sources mb-download --i-am-in-an-isolated-vm   # yalnızca izole VM'de
+
 # Veri seti → model → değerlendirme → deney
 ransomaware build-dataset --samples-dir D:\izole\samples
 ransomaware train --split group          # veya --split temporal

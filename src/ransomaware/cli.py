@@ -43,6 +43,21 @@ class SplitKind(StrEnum):
     TEMPORAL = "temporal"
 
 
+class FeatureSet(StrEnum):
+    AUTO = "auto"
+    STATIC = "static"
+    ALL = "all"
+
+
+def _register_subcommands() -> None:
+    from ransomaware.cli_sources import sources_app
+
+    app.add_typer(sources_app, name="sources")
+
+
+_register_subcommands()
+
+
 @app.callback()
 def _main(verbose: Annotated[bool, typer.Option("--verbose", "-v")] = False) -> None:
     load_dotenv()
@@ -125,6 +140,47 @@ def build_dataset_cmd(
     typer.echo(f"{n}/{len(rows)} kayıt yazıldı: {out}")
 
 
+@app.command("collect-benign")
+def collect_benign_cmd(
+    root: Annotated[
+        list[Path],
+        typer.Option(
+            help="Taranacak dizin (birden çok kez verilebilir)", exists=True, file_okay=False
+        ),
+    ],
+    limit: Annotated[int, typer.Option(min=1, help="En fazla toplanacak örnek")] = 1000,
+    max_per_dir: Annotated[int, typer.Option(min=1, help="Dizin başına en fazla örnek")] = 25,
+    ext: Annotated[
+        list[str] | None, typer.Option(help="Dosya uzantısı (varsayılan .exe, .dll)")
+    ] = None,
+    labels: Annotated[Path, typer.Option()] = Path("data/labels.csv"),
+    seed: int = 42,
+) -> None:
+    """Temiz makinedeki meşru PE dosyalarını 'benign' etiketler (dosyalar kopyalanmaz)."""
+    from ransomaware.ml.benign import DEFAULT_EXTENSIONS, collect_benign
+    from ransomaware.ml.dataset import EvidenceStore, append_labels, read_labels
+    from ransomaware.static import StaticAnalyzer
+
+    s = _settings()
+    known = {r.sha256 for r in read_labels(labels)} if labels.is_file() else set()
+    rows, stats = collect_benign(
+        root,
+        analyzer=StaticAnalyzer(),
+        evidence_store=EvidenceStore(s.evidence_dir),
+        limit=limit,
+        max_per_dir=max_per_dir,
+        extensions=ext or DEFAULT_EXTENSIONS,
+        known_sha256=known,
+        seed=seed,
+    )
+    added = append_labels(labels, rows)
+    typer.echo(
+        f"Taranan={stats.scanned} toplanan={stats.collected} mükerrer={stats.duplicates} "
+        f"PE_değil={stats.not_pe} hata={stats.errors}"
+    )
+    typer.echo(f"{added} yeni etiket eklendi: {labels}")
+
+
 # --------------------------------------------------------------------------- train / evaluate
 
 
@@ -134,14 +190,24 @@ def train(
     split: Annotated[SplitKind, typer.Option()] = SplitKind.GROUP,
     test_size: Annotated[float, typer.Option(min=0.05, max=0.5)] = 0.2,
     val_size: Annotated[float, typer.Option(min=0.05, max=0.5)] = 0.1,
+    features: Annotated[FeatureSet, typer.Option(help="auto: kapsam dengesizse statik")] = (
+        FeatureSet.AUTO
+    ),
     seed: int = 42,
 ) -> None:
     """Modeli benzerlik gruplarına göre sızıntısız bölmeyle eğitir ve kaydeder."""
+    from ransomaware.features import FEATURE_NAMES, STATIC_FEATURES
     from ransomaware.ml import assign_groups, group_split, temporal_split, train_model
     from ransomaware.ml.dataset import load_jsonl
+    from ransomaware.ml.training import choose_feature_names
 
     s = _settings()
     records = load_jsonl(dataset)
+    if features is FeatureSet.AUTO:
+        names, reason = choose_feature_names(records)
+        typer.secho(reason, fg=typer.colors.CYAN)
+    else:
+        names = STATIC_FEATURES if features is FeatureSet.STATIC else FEATURE_NAMES
     groups = assign_groups([r.imphash for r in records], [r.tlsh for r in records])
     if split is SplitKind.TEMPORAL:
         sp = temporal_split(
@@ -155,7 +221,7 @@ def train(
         f"{len(records)} örnek, {len(set(groups))} benzerlik grubu → "
         f"eğitim={len(sp.train)} doğrulama={len(sp.val)} test={len(sp.test)}"
     )
-    bundle = train_model(records, sp, seed=seed)
+    bundle = train_model(records, sp, seed=seed, feature_names=names)
     bundle.save(s.model_path)
     typer.echo(f"Seçilen model: {bundle.model_name} (eşik {bundle.threshold:.2f})")
     typer.echo(json.dumps(bundle.val_metrics, indent=2))
@@ -176,7 +242,7 @@ def evaluate(dataset: Annotated[Path, typer.Option()] = _DEFAULT_DATASET) -> Non
     if not records:
         typer.secho("Test kümesi boş.", fg=typer.colors.RED, err=True)
         raise typer.Exit(1)
-    x, y = to_matrix(records)
+    x, y = to_matrix(records, tuple(bundle.feature_names))
     pred = (bundle.predict_proba(x) >= bundle.threshold).astype(int).tolist()
     report = {
         **compute_metrics(y.tolist(), pred).summary(),

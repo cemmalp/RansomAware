@@ -17,7 +17,7 @@ import joblib
 import numpy as np
 from sklearn.ensemble import RandomForestClassifier
 
-from ransomaware.features import FEATURE_NAMES, to_row
+from ransomaware.features import FEATURE_NAMES, STATIC_FEATURES, to_row
 from ransomaware.log import get_logger
 from ransomaware.ml.dataset import DatasetRecord
 from ransomaware.ml.metrics import Metrics, compute_metrics
@@ -57,8 +57,10 @@ class ModelBundle:
         return proba
 
 
-def to_matrix(records: Sequence[DatasetRecord]) -> tuple[np.ndarray, np.ndarray]:
-    x = np.asarray([to_row(r.features) for r in records], dtype=np.float64)
+def to_matrix(
+    records: Sequence[DatasetRecord], names: tuple[str, ...] = FEATURE_NAMES
+) -> tuple[np.ndarray, np.ndarray]:
+    x = np.asarray([to_row(r.features, names) for r in records], dtype=np.float64)
     y = np.asarray([r.label for r in records], dtype=np.int64)
     return x, y
 
@@ -114,8 +116,14 @@ def tune_threshold(y_true: np.ndarray, proba: np.ndarray) -> tuple[float, Metric
     return best_t, best_m
 
 
-def train_model(records: Sequence[DatasetRecord], split: Split, *, seed: int = 42) -> ModelBundle:
-    x, y = to_matrix(records)
+def train_model(
+    records: Sequence[DatasetRecord],
+    split: Split,
+    *,
+    seed: int = 42,
+    feature_names: tuple[str, ...] = FEATURE_NAMES,
+) -> ModelBundle:
+    x, y = to_matrix(records, feature_names)
     x_tr, y_tr = x[split.train], y[split.train]
     x_va, y_va = x[split.val], y[split.val]
     if len(set(y_tr.tolist())) < 2:
@@ -133,7 +141,7 @@ def train_model(records: Sequence[DatasetRecord], split: Split, *, seed: int = 4
         candidate = ModelBundle(
             model=model,
             model_name=name,
-            feature_names=FEATURE_NAMES,
+            feature_names=feature_names,
             threshold=threshold,
             val_metrics=m.summary(),
             test_sha256=[records[i].sha256 for i in split.test],
@@ -144,6 +152,37 @@ def train_model(records: Sequence[DatasetRecord], split: Split, *, seed: int = 4
 
     assert best is not None  # noqa: S101 - en az bir aday her zaman vardır
     return best
+
+
+def dynamic_coverage(records: Sequence[DatasetRecord]) -> dict[int, float]:
+    """Her sınıf için sandbox raporu bulunan örnek oranı."""
+    out: dict[int, float] = {}
+    for label in (0, 1):
+        sub = [r for r in records if r.label == label]
+        out[label] = sum(r.features["has_dynamic"] > 0 for r in sub) / len(sub) if sub else 0.0
+    return out
+
+
+def choose_feature_names(
+    records: Sequence[DatasetRecord], *, max_coverage_gap: float = 0.2
+) -> tuple[tuple[str, ...], str]:
+    """Dinamik rapor kapsamı sınıflar arasında dengesizse yalnızca statik özellikleri seçer.
+
+    Ör. raporların neredeyse hepsi zararlı örneklere aitse model "raporu var = zararlı"
+    kısayolunu öğrenir (etiket sızıntısı). Bu durumda dinamik bulgular modele değil
+    yalnızca ajanların kanıtına girer.
+    """
+    cov = dynamic_coverage(records)
+    gap = abs(cov[1] - cov[0])
+    if gap > max_coverage_gap:
+        return STATIC_FEATURES, (
+            f"Dinamik rapor kapsamı dengesiz (zararlı %{cov[1] * 100:.0f}, zararsız "
+            f"%{cov[0] * 100:.0f}); sızıntıyı önlemek için yalnızca statik özellikler kullanıldı."
+        )
+    return FEATURE_NAMES, (
+        f"Dinamik rapor kapsamı dengeli (zararlı %{cov[1] * 100:.0f}, zararsız "
+        f"%{cov[0] * 100:.0f}); tüm özellikler kullanıldı."
+    )
 
 
 def _key(b: ModelBundle) -> tuple[float, float]:

@@ -20,10 +20,8 @@ from ransomaware.static.indicators import CATEGORY_BY_KEY
 
 log = get_logger(__name__)
 
-_NOTE_NAME_RE = re.compile(
-    r"(readme|read_me|restore|decrypt|how[_-]?to|recover|akira_readme)", re.I
-)
-_RECOVERY_NEEDLES = CATEGORY_BY_KEY["recovery_inhibition"].strings
+NOTE_NAME_RE = re.compile(r"(readme|read_me|restore|decrypt|how[_-]?to|recover|akira_readme)", re.I)
+RECOVERY_NEEDLES = CATEGORY_BY_KEY["recovery_inhibition"].strings
 
 
 class DynamicReportProvider(Protocol):
@@ -93,10 +91,10 @@ def parse_cape_report(report: Mapping[str, Any], *, sha256: str, source: str) ->
     )
 
     extensions = {PureWindowsPath(p).suffix.lower() for p in written if PureWindowsPath(p).suffix}
-    notes = [p for p in written if _NOTE_NAME_RE.search(PureWindowsPath(p).name)]
-    recovery_cmds = [c for c in commands if any(n in c.lower() for n in _RECOVERY_NEEDLES)]
+    notes = [p for p in written if NOTE_NAME_RE.search(PureWindowsPath(p).name)]
+    recovery_cmds = [c for c in commands if any(n in c.lower() for n in RECOVERY_NEEDLES)]
 
-    return _with_findings(
+    return with_findings(
         DynamicReport(
             sha256=sha256,
             source=source,
@@ -122,7 +120,7 @@ _MASS_RENAME = 50
 _MASS_WRITE = 200
 
 
-def _with_findings(
+def with_findings(
     report: DynamicReport, *, notes: list[str], recovery_cmds: list[str]
 ) -> DynamicReport:
     findings: list[Finding] = []

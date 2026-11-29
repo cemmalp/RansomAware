@@ -19,6 +19,9 @@ data/raw/
 *.7z
 *.rar
 
+# Ham sandbox raporları (büyük; normalize raporlar data/reports/*.json repoda kalır)
+data/reports/raw/
+
 # Üretilen veri ve modeller
 data/processed/*
 !data/processed/.gitkeep
