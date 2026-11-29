@@ -44,7 +44,7 @@ def mb_import(
 ) -> None:
     """MalwareBazaar'dan bir ailenin hash ve ilk görülme tarihlerini labels.csv'ye ekler."""
     from ransomaware.ml.dataset import append_labels
-    from ransomaware.sources import MalwareBazaarClient, to_label_rows
+    from ransomaware.sources import MalwareBazaarClient, SourceAPIError, to_label_rows
 
     if bool(signature) == bool(tag):
         typer.secho("--signature veya --tag seçeneklerinden tam olarak biri verilmeli.", err=True)
@@ -53,9 +53,13 @@ def mb_import(
     client = MalwareBazaarClient(
         _key(s.malwarebazaar_auth_key, "MALWAREBAZAAR_AUTH_KEY"), timeout_s=s.download_timeout_s
     )
-    samples = (
-        client.by_signature(signature, limit) if signature else client.by_tag(tag or "", limit)
-    )
+    try:
+        samples = (
+            client.by_signature(signature, limit) if signature else client.by_tag(tag or "", limit)
+        )
+    except SourceAPIError as exc:
+        typer.secho(f"MalwareBazaar isteği başarısız: {exc}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(1) from exc
     rows = to_label_rows(samples, family=family)
     added = append_labels(labels, rows)
     typer.echo(
@@ -170,6 +174,92 @@ def fetch_reports(
     typer.echo(
         f"{source.value}: rapor bulundu={found} yok={missing} hata={failed} zaten_var={skipped}"
     )
+
+
+_VERIFICATION = Path("data/label_verification.csv")
+
+
+@sources_app.command("verify-labels")
+def verify_labels(
+    family: Annotated[str | None, typer.Option(help="Yalnızca bu aile")] = None,
+    min_agree: Annotated[int, typer.Option(min=1, help="Doğrulama için gereken firma sayısı")] = 2,
+    apply: Annotated[
+        bool, typer.Option("--apply", help="Çelişkili satırları labels.csv'den çıkar")
+    ] = False,
+    drop_unverified: Annotated[
+        bool, typer.Option(help="--apply ile birlikte doğrulanamayanları da çıkar")
+    ] = False,
+    delay: Annotated[float, typer.Option(min=0.0)] = 0.5,
+    labels: Annotated[Path, typer.Option()] = _LABELS,
+    out: Annotated[Path, typer.Option()] = _VERIFICATION,
+) -> None:
+    """Zararlı etiketlerini bağımsız firmaların aile adlarıyla karşılaştırır (MalwareBazaar).
+
+    Firma aile adları yalnızca etiket kalitesi içindir; özellik veya ajan kanıtı olarak kullanılmaz.
+    """
+    import csv
+    from collections import Counter
+
+    from ransomaware.ml.dataset import read_labels, write_labels
+    from ransomaware.sources import MalwareBazaarClient, SourceAPIError
+    from ransomaware.sources.vendor_labels import LabelCheck, LabelStatus, check_label
+
+    s = _s()
+    client = MalwareBazaarClient(
+        _key(s.malwarebazaar_auth_key, "MALWAREBAZAAR_AUTH_KEY"), timeout_s=s.download_timeout_s
+    )
+    cache = s.raw_reports_dir / "malwarebazaar"
+    cache.mkdir(parents=True, exist_ok=True)
+
+    all_rows = read_labels(labels)
+    todo = [r for r in all_rows if r.label == 1 and (family is None or r.family == family.lower())]
+    checks: list[LabelCheck] = []
+    failed = 0
+    for i, row in enumerate(todo):
+        cached = cache / f"{row.sha256}.json"
+        if cached.is_file():
+            vendor_intel = json.loads(cached.read_text(encoding="utf-8"))
+        else:
+            if i:
+                time.sleep(delay)
+            try:
+                info = client.info(row.sha256)
+            except SourceAPIError as exc:
+                failed += 1
+                typer.secho(f"  hata {row.sha256[:12]}…: {exc}", fg=typer.colors.YELLOW)
+                continue
+            vendor_intel = info.vendor_intel if info else {}
+            cached.write_text(json.dumps(vendor_intel), encoding="utf-8")
+        checks.append(check_label(row.sha256, row.family, vendor_intel, min_agree=min_agree))
+
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with out.open("w", newline="", encoding="utf-8") as fh:
+        writer = csv.writer(fh)
+        writer.writerow(["sha256", "family", "status", "agree", "disagree"])
+        for c in checks:
+            writer.writerow(
+                [
+                    c.sha256,
+                    c.family,
+                    c.status.value,
+                    ";".join(c.agree),
+                    ";".join(f"{v}={n}" for v, n in c.disagree.items()),
+                ]
+            )
+
+    counts = Counter((c.family, c.status.value) for c in checks)
+    for fam in sorted({c.family for c in checks}):
+        parts = ", ".join(f"{st.value}={counts[(fam, st.value)]}" for st in LabelStatus)
+        typer.echo(f"{fam}: {parts}")
+    typer.echo(f"Rapor → {out}" + (f"  (hata={failed})" if failed else ""))
+
+    if apply:
+        drop_status = {LabelStatus.conflict} | (
+            {LabelStatus.unverified} if drop_unverified else set()
+        )
+        drop = {c.sha256 for c in checks if c.status in drop_status}
+        write_labels(labels, [r for r in all_rows if r.sha256 not in drop])
+        typer.echo(f"{len(drop)} satır labels.csv'den çıkarıldı.")
 
 
 @sources_app.command("mb-download")

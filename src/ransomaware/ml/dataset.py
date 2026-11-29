@@ -91,6 +91,17 @@ def append_labels(path: Path, rows: Iterable[LabelRow]) -> int:
     return len(new)
 
 
+def write_labels(path: Path, rows: Iterable[LabelRow]) -> None:
+    """labels.csv'yi verilen satırlarla yeniden yazar (geçici dosya + atomik değiştirme)."""
+    tmp = path.with_suffix(".csv.tmp")
+    with tmp.open("w", newline="", encoding="utf-8") as fh:
+        writer = csv.DictWriter(fh, fieldnames=LABEL_FIELDS)
+        writer.writeheader()
+        for r in rows:
+            writer.writerow(r.model_dump(mode="json"))
+    tmp.replace(path)
+
+
 class EvidenceStore:
     def __init__(self, root: Path) -> None:
         self._root = root

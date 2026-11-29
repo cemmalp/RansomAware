@@ -82,7 +82,7 @@ def compute_metrics(y_true: Sequence[int], y_pred: Sequence[int]) -> Metrics:
 def per_family_recall(
     families: Sequence[str], y_true: Sequence[int], y_pred: Sequence[int]
 ) -> dict[str, float]:
-    """Her zararlı aile için tespit oranı (ör. akira, lockbit3)."""
+    """Her zararlı aile için tespit oranı (ör. akira, lockbit)."""
     hit: dict[str, int] = defaultdict(int)
     tot: dict[str, int] = defaultdict(int)
     for fam, t, p in zip(families, y_true, y_pred, strict=True):

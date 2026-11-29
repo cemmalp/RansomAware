@@ -9,7 +9,7 @@
 | `processed/evidence/` | Örnek başına kanıt JSON'u; deneyler canlı örneğe dokunmadan çalışır | Hayır (üretilir) |
 
 - `label`: `1` = fidye yazılımı, `0` = zararsız
-- `family`: `akira`, `lockbit3`, `benign`, ...
+- `family`: `akira`, `lockbit`, `benign`, ...
 - `first_seen`: `YYYY-AA-GG`; tarih bazlı bölme için
 
 Her kaydın SHA-256 değeri `build-dataset` sırasında dosyanın gerçek özetiyle karşılaştırılır;

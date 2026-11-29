@@ -19,8 +19,10 @@ data/raw/
 *.7z
 *.rar
 
-# Ham sandbox raporları (büyük; normalize raporlar data/reports/*.json repoda kalır)
-data/reports/raw/
+# Sandbox raporları: üçüncü taraf verisidir (VirusTotal/Triage paylaşım koşulları) ve
+# `ransomaware sources fetch-reports` ile yeniden üretilir; repoya girmez.
+data/reports/*
+!data/reports/.gitkeep
 
 # Üretilen veri ve modeller
 data/processed/*

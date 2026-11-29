@@ -207,6 +207,91 @@ def test_mb_download_requires_isolation_flag() -> None:
     assert "izole" in result.output
 
 
+# --------------------------------------------------------------------------- etiket doğrulama
+
+VI_AKIRA = {
+    "ANY.RUN": [{"malware_family": None, "tags": ["akira"]}],
+    "Intezer": {"verdict": "malicious", "family_name": "Akira Ransomware"},
+    "Triage": {"malware_family": "akira", "score": "10"},
+    "ReversingLabs": {"threat_name": "Win64.Ransomware.Akira"},
+    "UnpacMe": {"detections": ["ContiRansomware"]},
+}
+VI_FAKE_LOCKBIT = {
+    "VMRay": {"malware_family": "EducationalLocker"},
+    "Intezer": {"family_name": "Conti"},
+    "ReversingLabs": {"threat_name": "Win64.Trojan.AdvML"},
+    "ANY.RUN": {"malware_family": "lockbit"},
+}
+
+
+def test_family_normalization() -> None:
+    from ransomaware.sources.vendor_labels import family_matches, normalize_family
+
+    assert normalize_family("Akira Ransomware") == "akira"
+    assert normalize_family("win_akira_auto") == "akira"
+    assert normalize_family("Winnti") == "winnti"
+    assert normalize_family("LockBit 3.0") == "lockbit30"
+    assert family_matches("lockbit", "LockBit 3.0")
+    assert family_matches("lockbit", "LockBitBlack")
+    assert not family_matches("akira", "Conti")
+
+
+def test_check_label_statuses() -> None:
+    from ransomaware.sources.vendor_labels import LabelStatus, check_label, vendor_families
+
+    assert vendor_families(VI_FAKE_LOCKBIT) == {
+        "ANY.RUN": "lockbit",
+        "Intezer": "Conti",
+        "VMRay": "EducationalLocker",
+    }
+    ok = check_label(SHA_A, "akira", VI_AKIRA)
+    assert ok.status is LabelStatus.verified
+    assert ok.agree == ["Intezer", "ReversingLabs", "Triage"]
+
+    bad = check_label(SHA_B, "lockbit", VI_FAKE_LOCKBIT)
+    assert bad.status is LabelStatus.conflict
+    assert bad.disagree == {"Intezer": "Conti", "VMRay": "EducationalLocker"}
+
+    assert check_label(SHA_A, "akira", {}).status is LabelStatus.unverified
+
+
+def test_verify_labels_cli_apply(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from ransomaware import cli_sources
+    from ransomaware.config import Settings
+    from ransomaware.ml.dataset import read_labels
+
+    labels = tmp_path / "labels.csv"
+    labels.write_text(
+        "sha256,family,label,source,first_seen\n"
+        f"{SHA_A},akira,1,mb,2025-01-01\n{SHA_B},lockbit,1,mb,\n{'c' * 64},benign,0,b,\n",
+        encoding="utf-8",
+    )
+    settings = Settings(MALWAREBAZAAR_AUTH_KEY="k", raw_reports_dir=tmp_path / "raw")
+
+    def route(req: urllib.request.Request, timeout: float) -> bytes:
+        form = parse_qs((req.data or b"").decode())
+        vi = VI_AKIRA if form["hash"] == [SHA_A] else VI_FAKE_LOCKBIT
+        sha = form["hash"][0]
+        item = {"sha256_hash": sha, "vendor_intel": vi}
+        return json.dumps({"query_status": "ok", "data": [item]}).encode()
+
+    monkeypatch.setattr(cli_sources, "_s", lambda: settings)
+    monkeypatch.setattr(
+        "ransomaware.sources.MalwareBazaarClient",
+        lambda key, **_: MalwareBazaarClient(key, transport=route),
+    )
+    out = tmp_path / "verification.csv"
+    args = ["sources", "verify-labels", "--apply", "--delay", "0"]
+    result = CliRunner().invoke(app, [*args, "--labels", str(labels), "--out", str(out)])
+
+    assert result.exit_code == 0, result.output
+    assert "akira: verified=1" in result.output
+    assert "lockbit: verified=0, conflict=1" in result.output
+    assert [r.family for r in read_labels(labels)] == ["akira", "benign"]
+    assert (tmp_path / "raw" / "malwarebazaar" / f"{SHA_A}.json").is_file()
+    assert "EducationalLocker" in out.read_text(encoding="utf-8")
+
+
 # --------------------------------------------------------------------------- VirusTotal
 
 VT_SUMMARY: dict[str, Any] = {
