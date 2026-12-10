@@ -21,7 +21,7 @@ from typing import Any
 from urllib.parse import quote
 
 from ransomaware.domain import DynamicReport
-from ransomaware.dynamic.reports import RECOVERY_NEEDLES, with_findings
+from ransomaware.dynamic.reports import RECOVERY_NEEDLES, redact_sample_names, with_findings
 from ransomaware.log import get_logger
 from ransomaware.sources.http import (
     SourceAPIError,
@@ -115,24 +115,41 @@ def behavioral_task_ids(overview: Mapping[str, Any]) -> list[str]:
     return list(dict.fromkeys(i for i in ids if i.startswith("behavioral")))
 
 
-def _is_family_attribution(sig: Mapping[str, Any]) -> bool:
+def _is_family_attribution(sig: Mapping[str, Any], family_terms: set[str]) -> bool:
+    """Aile ataması: ``family:`` etiketi, YARA aile kuralı veya bilinen aile adı geçen imza."""
     tags = sig.get("tags") or []
-    return any(isinstance(t, str) and t.startswith("family:") for t in tags)
+    if any(isinstance(t, str) and t.startswith("family:") for t in tags):
+        return True
+    text = " ".join(str(sig.get(k) or "") for k in ("name", "label", "desc")).lower()
+    return text.startswith("rule to detect") or any(t in text for t in family_terms)
 
 
-def _signature_names(sigs: Iterable[Any]) -> tuple[set[str], int]:
+def _signature_names(sigs: Iterable[Any], family_terms: set[str]) -> tuple[set[str], int]:
     names: set[str] = set()
     redacted = 0
     for s in sigs:
         if not isinstance(s, dict):
             continue
-        if _is_family_attribution(s):
+        if _is_family_attribution(s, family_terms):
             redacted += 1
             continue
         name = s.get("name") or s.get("label")
         if isinstance(name, str) and name:
             names.add(name)
     return names, redacted
+
+
+def _target_names(doc: Mapping[str, Any]) -> set[str]:
+    """overview/görev raporundaki gönderim adları (``sample.target``, ``targets[].target``)."""
+    names: set[str] = set()
+    sample = doc.get("sample")
+    targets = doc.get("targets")
+    for t in [sample, *(targets if isinstance(targets, list) else [])]:
+        if isinstance(t, dict):
+            for key in ("target", "name"):
+                if isinstance(t.get(key), str) and t[key]:
+                    names.add(t[key])
+    return names
 
 
 def _cmd_text(cmd: Any) -> str | None:
@@ -155,11 +172,20 @@ def parse_triage(
     *,
     sha256: str,
     source: str,
+    family_names: Iterable[str] = (),
 ) -> DynamicReport:
+    """``family_names`` ve Triage'ın kendi aile kararlarını içeren imzalar atılır."""
+    analysis = overview.get("analysis") or {}
+    own_families = analysis.get("family") if isinstance(analysis, dict) else None
+    family_terms = {
+        f.lower()
+        for f in (*family_names, *(own_families if isinstance(own_families, list) else []))
+        if isinstance(f, str) and len(f) >= 3
+    }
     processes: set[str] = set()
     commands: list[str] = []
     hosts: set[str] = set()
-    sig_names, redacted = _signature_names(overview.get("signatures") or [])
+    sig_names, redacted = _signature_names(overview.get("signatures") or [], family_terms)
 
     for rep in task_reports:
         for p in rep.get("processes") or []:
@@ -171,7 +197,7 @@ def parse_triage(
             cmd = _cmd_text(p.get("cmd"))
             if cmd and cmd not in commands:
                 commands.append(cmd)
-        names, red = _signature_names(rep.get("signatures") or [])
+        names, red = _signature_names(rep.get("signatures") or [], family_terms)
         sig_names |= names
         redacted += red
         for flow in (rep.get("network") or {}).get("flows") or []:
@@ -184,6 +210,14 @@ def parse_triage(
         e for e in overview.get("extracted") or [] if isinstance(e, dict) and e.get("ransom_note")
     ]
     recovery = [c for c in commands if any(n in c.lower() for n in RECOVERY_NEEDLES)]
+
+    # Örneğin gönderildiği dosya adı (ör. "akira.exe") davranış değildir → gizlenir.
+    sample_names = {sha256} | _target_names(overview)
+    for rep in task_reports:
+        sample_names |= _target_names(rep)
+    processes = set(redact_sample_names(sorted(processes), sample_names))
+    commands = redact_sample_names(commands, sample_names)
+    recovery = redact_sample_names(recovery, sample_names)
     if redacted:
         log.debug("%d aile atama imzası sızıntı önlemi için çıkarıldı", redacted)
 

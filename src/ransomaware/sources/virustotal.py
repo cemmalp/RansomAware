@@ -17,13 +17,19 @@ davranış imzaları) aktarılır.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Mapping
 from pathlib import PureWindowsPath
 from typing import Any
 from urllib.parse import quote
 
 from ransomaware.domain import DynamicReport
-from ransomaware.dynamic.reports import NOTE_NAME_RE, RECOVERY_NEEDLES, with_findings
+from ransomaware.dynamic.reports import (
+    NOTE_NAME_RE,
+    RECOVERY_NEEDLES,
+    redact_sample_names,
+    with_findings,
+)
 from ransomaware.log import get_logger
 from ransomaware.sources.http import (
     SourceAPIError,
@@ -41,6 +47,7 @@ PUBLIC_API_DELAY_S = 15.5
 
 _VERDICT_FIELDS = ("verdicts", "verdict_labels", "verdict_confidence")
 _FAMILY_SIG_FORMATS = {"SIG_FORMAT_YARA"}
+_SAMPLEPATH_RE = re.compile(r"%SAMPLEPATH%\\([^\"\\]+?)(?:\"|\s|$)", re.I)
 
 
 class VirusTotalClient:
@@ -175,9 +182,15 @@ def parse_virustotal(
     if redacted:
         log.debug("%d aile atama imzası sızıntı önlemi için çıkarıldı", redacted)
 
+    # Örneğin gönderildiği ad (%SAMPLEPATH%\akira.exe) davranış değildir → gizlenir.
+    sample_names = {m for c in commands for m in _SAMPLEPATH_RE.findall(c)} | {sha256}
+    recovery_raw = [c for c in commands if any(n in c.lower() for n in RECOVERY_NEEDLES)]
+    commands = redact_sample_names(commands, sample_names)
+    processes = set(redact_sample_names(sorted(processes), sample_names))
+
     extensions = {PureWindowsPath(p).suffix.lower() for p in written if PureWindowsPath(p).suffix}
     notes = [p for p in written if NOTE_NAME_RE.search(PureWindowsPath(p).name)]
-    recovery = [c for c in commands if any(n in c.lower() for n in RECOVERY_NEEDLES)]
+    recovery = redact_sample_names(recovery_raw, sample_names)
 
     report = DynamicReport(
         sha256=sha256,

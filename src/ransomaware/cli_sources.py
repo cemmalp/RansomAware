@@ -7,12 +7,15 @@ import time
 from collections.abc import Callable
 from enum import StrEnum
 from pathlib import Path
-from typing import Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any
 
 import typer
 
 from ransomaware.config import Settings, get_settings
 from ransomaware.domain import DynamicReport
+
+if TYPE_CHECKING:
+    from ransomaware.ml.dataset import LabelRow
 
 sources_app = typer.Typer(
     help="Dış veri kaynakları: MalwareBazaar etiketleri, Triage/VirusTotal raporları."
@@ -76,11 +79,23 @@ RawFetch = Callable[[str], dict[str, Any] | None]
 Parse = Callable[[dict[str, Any], str], DynamicReport]
 
 
-def _report_backend(
-    source: ReportSource, s: Settings, families: list[str]
-) -> tuple[RawFetch, Parse]:
-    """Kaynağa göre (ham rapor çekici, dönüştürücü) çifti; ikisi de aile kararlarını ayıklar."""
-    from ransomaware.sources import TriageClient, VirusTotalClient, parse_triage, parse_virustotal
+def _parser(source: ReportSource, families: list[str]) -> Parse:
+    """Ham rapor → ``DynamicReport``; sandbox aile kararları ve bilinen aile adları ayıklanır."""
+    from ransomaware.sources import parse_triage, parse_virustotal
+
+    def parse(raw: dict[str, Any], sha: str) -> DynamicReport:
+        tag = f"{source.value}:{sha[:12]}"
+        if source is ReportSource.triage:
+            return parse_triage(
+                raw["overview"], raw["tasks"], sha256=sha, source=tag, family_names=families
+            )
+        return parse_virustotal(raw, sha256=sha, source=tag, family_names=families)
+
+    return parse
+
+
+def _fetcher(source: ReportSource, s: Settings) -> RawFetch:
+    from ransomaware.sources import TriageClient, VirusTotalClient
 
     if source is ReportSource.triage:
         triage = TriageClient(
@@ -93,23 +108,42 @@ def _report_backend(
             result = triage.fetch(sha)
             return None if result is None else {"overview": result[0], "tasks": result[1]}
 
-        def parse_t(raw: dict[str, Any], sha: str) -> DynamicReport:
-            return parse_triage(
-                raw["overview"], raw["tasks"], sha256=sha, source=f"triage:{sha[:12]}"
-            )
-
-        return fetch_triage, parse_t
+        return fetch_triage
 
     vt = VirusTotalClient(
         _key(s.virustotal_api_key, "VIRUSTOTAL_API_KEY"), timeout_s=s.download_timeout_s
     )
+    return vt.behaviour_summary
 
-    def parse_v(raw: dict[str, Any], sha: str) -> DynamicReport:
-        return parse_virustotal(
-            raw, sha256=sha, source=f"virustotal:{sha[:12]}", family_names=families
+
+def _malware_families(rows: list[LabelRow]) -> list[str]:
+    return sorted({r.family for r in rows if r.label == 1 and r.family})
+
+
+@sources_app.command("reparse")
+def reparse(
+    source: Annotated[ReportSource, typer.Option(help="Ham rapor kaynağı")] = ReportSource.triage,
+    labels: Annotated[Path, typer.Option()] = _LABELS,
+) -> None:
+    """Diskteki ham raporlardan normalize raporları yeniden üretir (ağ/kota kullanmaz).
+
+    Dönüştürücü değiştiğinde (ör. yeni sızıntı filtresi) çalıştırılır.
+    """
+    from ransomaware.ml.dataset import read_labels
+
+    s = _s()
+    parse = _parser(source, _malware_families(read_labels(labels)))
+    raw_dir = s.raw_reports_dir / source.value
+    s.reports_dir.mkdir(parents=True, exist_ok=True)
+    done = 0
+    for raw_path in sorted(raw_dir.glob("*.json")):
+        sha = raw_path.stem
+        raw = json.loads(raw_path.read_text(encoding="utf-8"))
+        (s.reports_dir / f"{sha}.json").write_text(
+            parse(raw, sha).model_dump_json(indent=2), encoding="utf-8"
         )
-
-    return vt.behaviour_summary, parse_v
+        done += 1
+    typer.echo(f"{source.value}: {done} rapor yeniden üretildi → {s.reports_dir}")
 
 
 @sources_app.command("fetch-reports")
@@ -135,8 +169,8 @@ def fetch_reports(
 
     s = _s()
     all_rows = read_labels(labels)
-    families = sorted({r.family for r in all_rows if r.label == 1 and r.family})
-    fetch, parse = _report_backend(source, s, families)
+    fetch = _fetcher(source, s)
+    parse = _parser(source, _malware_families(all_rows))
     if delay is None:
         delay = PUBLIC_API_DELAY_S if source is ReportSource.virustotal else 1.0
 
@@ -149,8 +183,19 @@ def fetch_reports(
     raw_dir = s.raw_reports_dir / source.value
     raw_dir.mkdir(parents=True, exist_ok=True)
 
-    found = missing = failed = skipped = 0
-    todo = [r for r in rows if overwrite or not (s.reports_dir / f"{r.sha256}.json").exists()]
+    # Raporu olmayan hash'ler kaydedilir; kotayı korumak için tekrar sorgulanmaz.
+    missing_file = raw_dir / "_missing.txt"
+    known_missing = (
+        set(missing_file.read_text(encoding="utf-8").split()) if missing_file.is_file() else set()
+    )
+
+    found = missing = failed = 0
+    todo = [
+        r
+        for r in rows
+        if overwrite
+        or not ((s.reports_dir / f"{r.sha256}.json").exists() or r.sha256 in known_missing)
+    ]
     skipped = len(rows) - len(todo)
     for i, row in enumerate(todo[:limit]):
         if i:
@@ -158,11 +203,19 @@ def fetch_reports(
         try:
             raw = fetch(row.sha256)
         except SourceAPIError as exc:
+            if str(exc).startswith("HTTP 429"):
+                typer.secho(
+                    "Kota doldu (HTTP 429); kalan hash'ler sonraki çalıştırmada çekilir.",
+                    fg=typer.colors.YELLOW,
+                )
+                break
             failed += 1
             typer.secho(f"  hata {row.sha256[:12]}…: {exc}", fg=typer.colors.YELLOW)
             continue
         if raw is None:
             missing += 1
+            with missing_file.open("a", encoding="utf-8") as fh:
+                fh.write(row.sha256 + "\n")
             continue
         (raw_dir / f"{row.sha256}.json").write_text(json.dumps(raw), encoding="utf-8")
         report = parse(raw, row.sha256)
@@ -172,7 +225,8 @@ def fetch_reports(
         found += 1
 
     typer.echo(
-        f"{source.value}: rapor bulundu={found} yok={missing} hata={failed} zaten_var={skipped}"
+        f"{source.value}: rapor bulundu={found} yok={missing} hata={failed} "
+        f"atlandı={skipped} (zaten var / daha önce bulunamadı)"
     )
 
 

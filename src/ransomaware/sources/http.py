@@ -5,6 +5,7 @@ Testlerde ağ kullanılmaması için istemciler ``Transport`` alır; varsayılan
 
 from __future__ import annotations
 
+import http.client
 import json
 import urllib.error
 import urllib.request
@@ -32,6 +33,9 @@ def urlopen_transport(request: urllib.request.Request, timeout: float) -> bytes:
         raise SourceAPIError(f"HTTP {exc.code}: {request.full_url}") from exc
     except urllib.error.URLError as exc:
         raise SourceAPIError(f"Ağ hatası: {exc.reason}") from exc
+    except (TimeoutError, OSError, http.client.HTTPException) as exc:
+        # Yanıt okunurken zaman aşımı / bağlantı kopması URLError'a sarılmaz.
+        raise SourceAPIError(f"Ağ hatası: {type(exc).__name__}: {exc}") from exc
 
 
 def build_request(

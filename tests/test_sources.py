@@ -104,12 +104,15 @@ OVERVIEW = {
     "signatures": [
         {"name": "Akira ransomware", "score": 10, "tags": ["family:akira"]},
         {"name": "Deletes shadow copies", "score": 9, "tags": ["ransomware"]},
+        {"name": "Rule to detect Lockbit 3.0 ransomware Windows payload", "tags": []},
+        {"name": "Akira note strings", "tags": []},
     ],
     "extracted": [{"ransom_note": {"family": "akira", "note": "Hi friends..."}}],
+    "sample": {"target": "Akira.exe"},
 }
 TASK_REPORT = {
     "processes": [
-        {"image": "C:\\Users\\a\\sample.exe", "cmd": "sample.exe -p C:\\"},
+        {"image": "C:\\Users\\a\\Akira.exe", "cmd": "akira.exe -p C:\\ --note akira_readme.txt"},
         {
             "image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
             "cmd": ["powershell", "Get-WmiObject Win32_Shadowcopy | Remove-WmiObject"],
@@ -159,8 +162,10 @@ def test_parse_triage_redacts_family_verdicts() -> None:
 
     assert "Akira ransomware" not in report.signatures  # aile ataması → sızıntı
     assert report.signatures == ["Deletes shadow copies", "Modifies extensions of user files"]
-    assert "akira" not in report.model_dump_json().lower()
-    assert report.processes == ["powershell.exe", "sample.exe"]
+    # Yalnızca gözlenen fidye notu adı (davranış) kalır; dosya adı ve aile kararları gizli.
+    assert "akira" not in report.model_dump_json().lower().replace("akira_readme", "")
+    assert report.processes == ["<sample>", "powershell.exe"]
+    assert report.commands[0] == "<sample> -p C:\\ --note akira_readme.txt"
     assert report.recovery_inhibition_commands == 1
     assert report.ransom_note_drops == 1
     assert report.network_hosts == ["10.1.2.3", "[::1]:80"]
@@ -359,7 +364,8 @@ def test_parse_virustotal_redacts_verdicts() -> None:
     dumped = report.model_dump_json().lower()
     for leak in ("avaddon", "verdict", "malicious content matched", "malware"):
         assert leak not in dumped
-    assert report.processes == ["powershell.exe", "w.exe", "wmiprvse.exe"]
+    assert report.processes == ["<sample>", "powershell.exe", "wmiprvse.exe"]
+    assert report.commands[0].strip() == '"%SAMPLEPATH%\\<sample>"'
     assert report.files_written == 3
     assert report.files_deleted == 1
     assert report.distinct_extensions_written == 2
@@ -369,6 +375,24 @@ def test_parse_virustotal_redacts_verdicts() -> None:
     assert report.network_hosts == ["20.69.140.28", "www.microsoft.com"]
     ids = {f.id for f in report.findings}
     assert {"D-recovery_inhibition", "D-ransom_note_drop", "D-sandbox_signatures"} <= ids
+
+
+def test_redact_sample_names() -> None:
+    from ransomaware.dynamic.reports import redact_sample_names
+
+    names = {"_home_x_2025-06-27_ab12_akira_vidar.exe"}
+    texts = [
+        '"%SAMPLEPATH%\\_home_x_2025-06-27_ab12_akira_vidar.exe" -p',
+        "2025-06-27_ab12_akira_vidar.exe",  # sandbox'ın kırptığı ad
+        "C:\\akira_readme.txt",
+        "cmd.exe /c vssadmin delete shadows",
+    ]
+    assert redact_sample_names(texts, names) == [
+        '"%SAMPLEPATH%\\<sample>" -p',
+        "<sample>",
+        "C:\\akira_readme.txt",
+        "cmd.exe /c vssadmin delete shadows",
+    ]
 
 
 def test_parse_virustotal_redacts_known_family_names() -> None:
@@ -409,3 +433,46 @@ def test_fetch_reports_virustotal_cli(tmp_path: Path, monkeypatch: pytest.Monkey
     saved = json.loads((tmp_path / "reports" / f"{SHA_A}.json").read_text(encoding="utf-8"))
     assert saved["source"] == f"virustotal:{SHA_A[:12]}"
     assert (tmp_path / "raw" / "virustotal" / f"{SHA_A}.json").exists()
+
+    # Ağ kullanmadan ham rapordan yeniden üretim
+    (tmp_path / "reports" / f"{SHA_A}.json").unlink()
+    re = CliRunner().invoke(
+        app, ["sources", "reparse", "--source", "virustotal", "--labels", str(labels)]
+    )
+    assert "1 rapor yeniden" in re.output
+    assert (tmp_path / "reports" / f"{SHA_A}.json").exists()
+
+    # İkinci çalıştırma: rapor var + daha önce bulunamadı → kota harcanmaz.
+    n_requests = len(transport.requests)
+    again = CliRunner().invoke(app, [*args, "--labels", str(labels)])
+    assert "bulundu=0 yok=0 hata=0 atlandı=2" in again.output
+    assert len(transport.requests) == n_requests
+
+
+def test_fetch_reports_stops_on_quota(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from ransomaware import cli_sources
+    from ransomaware.config import Settings
+
+    labels = tmp_path / "labels.csv"
+    labels.write_text(
+        f"sha256,family,label,source,first_seen\n{SHA_A},a,1,m,\n{SHA_B},a,1,m,\n",
+        encoding="utf-8",
+    )
+    calls: list[str] = []
+
+    def quota(req: urllib.request.Request, timeout: float) -> bytes:
+        calls.append(req.full_url)
+        raise SourceAPIError("HTTP 429: quota")
+
+    settings = Settings(
+        VIRUSTOTAL_API_KEY="k", reports_dir=tmp_path / "r", raw_reports_dir=tmp_path / "raw"
+    )
+    monkeypatch.setattr(cli_sources, "_s", lambda: settings)
+    monkeypatch.setattr(
+        "ransomaware.sources.VirusTotalClient",
+        lambda key, **_: VirusTotalClient(key, transport=quota),
+    )
+    args = ["sources", "fetch-reports", "--source", "virustotal", "--delay", "0"]
+    result = CliRunner().invoke(app, [*args, "--labels", str(labels)])
+    assert "Kota doldu" in result.output
+    assert len(calls) == 1

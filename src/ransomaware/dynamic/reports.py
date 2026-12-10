@@ -22,6 +22,43 @@ log = get_logger(__name__)
 
 NOTE_NAME_RE = re.compile(r"(readme|read_me|restore|decrypt|how[_-]?to|recover|akira_readme)", re.I)
 RECOVERY_NEEDLES = CATEGORY_BY_KEY["recovery_inhibition"].strings
+SAMPLE_PLACEHOLDER = "<sample>"
+
+
+def redact_sample_names(texts: Iterable[str], names: Iterable[str]) -> list[str]:
+    """Örneğin kendi dosya adını (gönderenin verdiği ad, ör. ``akira.exe``) gizler.
+
+    Dosya adı davranış değil meta veridir; aileyi doğrudan ele verebilir. Uzantılı ve uzantısız
+    hâli, büyük/küçük harf duyarsız olarak ``<sample>`` ile değiştirilir.
+    """
+    variants: set[str] = set()
+    for n in names:
+        base = PureWindowsPath(n.strip().strip('"')).name
+        if len(base) < 3:
+            continue
+        variants.add(base)
+        stem = PureWindowsPath(base).stem
+        if len(stem) >= 4:
+            variants.add(stem)
+    if not variants:
+        return list(texts)
+    # Kelime sınırı: "akira" → gizlenir, "akira_readme.txt" (fidye notu = davranış) korunur.
+    alternatives = "|".join(re.escape(v) for v in sorted(variants, key=len, reverse=True))
+    pattern = re.compile(rf"(?<!\w)(?:{alternatives})(?!\w)", re.I)
+    lowered = [v.lower() for v in variants]
+    out: list[str] = []
+    for t in texts:
+        # Sandbox bazen adı kırpar (ör. önekini atar): adın parçası olan uzun girdiler de gizlenir.
+        if len(t) >= 12 and any(t.strip().lower() in v for v in lowered):
+            out.append(SAMPLE_PLACEHOLDER)
+            continue
+        red = pattern.sub(SAMPLE_PLACEHOLDER, t)
+        # "<sample>.exe" → "<sample>" (uzantısız eşleşmeden kalan çift uzantıları sadeleştir)
+        red = re.sub(
+            re.escape(SAMPLE_PLACEHOLDER) + r"(\.[A-Za-z0-9]{1,4})+", SAMPLE_PLACEHOLDER, red
+        )
+        out.append(red)
+    return list(dict.fromkeys(out))
 
 
 class DynamicReportProvider(Protocol):

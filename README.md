@@ -1,12 +1,24 @@
 # RansomAware
 
 **Yapay Zekâ Ajanları ile Fidye Yazılımlarının Statik ve Dinamik Analizi**
-TÜBİTAK 2209-A — Malatya Turgut Özal Üniversitesi
+Bitirme Projesi — Malatya Turgut Özal Üniversitesi
 
 RansomAware, kullanıcının güvenliğinden emin olmadığı bir dosyayı **çalıştırmadan önce**
 inceleyen ve risk değerlendirmesini teknik gerekçeleriyle sunan bir savunma/tespit
-prototipidir. Öncelikli hedef **Akira** fidye yazılımının tespitidir; LockBit 3.0 ve
+prototipidir. Öncelikli hedef **Akira** fidye yazılımının tespitidir; LockBit ve
 diğer aileler karşılaştırma için kullanılır.
+
+## Proje Özeti
+
+Projemizde dosyaları çalıştırmadan inceleyerek fidye yazılımı riskini belirlemeyi amaçlıyoruz. Çalışmada çoğunlukla Akira ve LockBit ailelerine odaklanıyoruz. Temel olarak iki yapay zekâ ajanının birlikte çalışmasının tek ajana göre daha doğru sonuç verip vermediğini araştırmayı hedefliyoruz.
+
+Sistem önce dosyanın içeriğini inceleyecek ardından şifreleme ile ilgili işlevler ve yedek silme komutları gibi bulgular aranacaktır. Dosyanın daha önce hazırlanmış bir sandbox raporu varsa hash bilgisiyle bu rapora ulaşılacak, rapor bulunmaması dosyanın güvenli olduğu anlamına gelmeyecektir.
+
+Elde edilen bilgiler ise makine öğrenmesi modeline aktarılacak. Başlangıçta Random Forest ve XGBoost gibi modeller ile denenmesi planlanmıştır. Worker ajanı bulguları değerlendirip karar verecek. Supervisor ise bu kararın kanıtlarla uyumlu olup olmadığını kontrol edecek. Sonuç kullanıcıya güvenli,şüpheli,yüksek risk veya belirsiz olarak gösterilecektir. Yeterli bilgi yoksa güvenli kararı verilmeyecek.
+
+Veri setimizde şimdilik 144 Akira ve 132 LockBit örneği ile 400 zararsız Windows programı bulunuyor. Zararlı örneklerin etiketlerini en az iki bağımsız güvenlik firmasının sonuçlarıyla doğruluyoruz. Eğitim ve test verilerini ayırırken benzer dosyaları aynı grupta tutacağız. Eski örneklerle eğitilen sistemi yeni örneklerle de test edeceğiz. Hedefimiz daha önce görülmemiş Akira örneklerinde %85 F1 skoruna ulaşmak. Bu değer henüz elde edilen bir sonuç değil hedeflenen sonuçtur. Tek ajanlı ve iki ajanlı yapıları aynı örnekler üzerinde karşılaştırmakta projemizin alanlarından biridir.
+
+Mobil uygulamanın Flutter ile geliştirilmesi planlanıp uygulamamızın amacı kullanıcının mobilden şüpheli bir dosyayı açmadan kontrol ettirebilmesi ve sonucu anlayabilmesini sağlamaktır. Fidye yazılımları çoğunlukla e-posta ekleri, mesajlaşma uygulamaları ve indirme bağlantıları üzerinden yayıldığı bu dönemde kullanıcının dosyayı ilk gördüğü yer çoğu zaman telefonu olabiliyor. Uygulama şüpheli indirilen dosyaları telefonda incelemez, dosyayı veya özet değerini analiz sunucusuna gönderir ve dönen sonucu anlaşılabilir şekilde nedeniyle beraber gösterir. Böylece ağır analiz işi telefona yük olmaz ve telefon ile bilgisayar aynı karar mekanizmasını kullanır. Kullanıcı geçmiş dosya analizlerine ve dosyanın güvenlik derecesi gerekçelerinin olduğu ekranlara da erişebilir.
 
 ## Mimari
 
