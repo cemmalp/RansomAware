@@ -164,6 +164,13 @@ def build_dataset(
                 dynamic=reports.get(actual),
             )
             evidence_store.put(evidence)
+        elif evidence.dynamic is None:
+            # Kanıt, rapor indirilmeden önce üretilmiş olabilir (ör. collect-benign). Rapor
+            # eksik kalırsa dinamik kapsam sınıfa göre ayrışır ve etiket sızıntısı oluşur.
+            dynamic = reports.get(row.sha256)
+            if dynamic is not None:
+                evidence = evidence.model_copy(update={"dynamic": dynamic})
+                evidence_store.put(evidence)
 
         yield DatasetRecord(
             sha256=row.sha256,

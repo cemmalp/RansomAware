@@ -26,6 +26,7 @@ from ransomaware.domain import (
     AnalysisResult,
     Evidence,
     RiskLevel,
+    SampleFile,
     SupervisorReview,
     WorkerAssessment,
 )
@@ -131,8 +132,15 @@ class AnalysisPipeline:
 
     # ------------------------------------------------------------------ kanıt
 
+    @property
+    def resolver(self) -> SampleResolver:
+        return self._resolver
+
     def collect_evidence(self, target: str) -> Evidence:
-        sample = self._resolver.resolve(target)
+        return self.collect_evidence_for(self._resolver.resolve(target))
+
+    def collect_evidence_for(self, sample: SampleFile) -> Evidence:
+        """Önceden çözümlenmiş (ör. API'ye yüklenmiş) bir dosyanın kanıtını toplar."""
         static = self._analyzer.analyze(sample.path, sample.sha256)
         dynamic = self._reports.get(sample.sha256)
         return self.with_prediction(Evidence(sample=sample, static=static, dynamic=dynamic))

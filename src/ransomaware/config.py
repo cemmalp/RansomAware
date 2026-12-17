@@ -59,6 +59,10 @@ class Settings(BaseSettings):
     raw_reports_dir: Path = Path("data/reports/raw")
     samples_dir: Path = Path("samples")
 
+    # --- HTTP API (mobil uygulama) ------------------------------------------
+    # Ayarlıysa her istek ``X-API-Key`` başlığıyla gelmelidir. Yerel ağa açmak için zorunludur.
+    api_key: SecretStr | None = None
+
     # --- Karar eşikleri (model olasılığı) ------------------------------------
     safe_threshold: float = Field(default=0.20, ge=0.0, le=1.0)
     high_risk_threshold: float = Field(default=0.80, ge=0.0, le=1.0)

@@ -5,6 +5,7 @@ from datetime import date, timedelta
 
 import pytest
 
+from ransomaware.domain import DynamicReport
 from ransomaware.features import FEATURE_NAMES
 from ransomaware.ml import (
     ModelPredictor,
@@ -15,7 +16,9 @@ from ransomaware.ml import (
     temporal_split,
     train_model,
 )
-from ransomaware.ml.dataset import DatasetRecord
+from ransomaware.ml.dataset import DatasetRecord, EvidenceStore, LabelRow, build_dataset
+from ransomaware.static import StaticAnalyzer
+from tests.conftest import make_evidence
 
 
 def test_metrics() -> None:
@@ -91,3 +94,38 @@ def test_train_and_predict(tmp_path) -> None:  # type: ignore[no-untyped-def]
     predictor = ModelPredictor.load(path)
     pos = predictor.predict(recs[sp.test[0]].features)
     assert 0.0 <= pos.probability <= 1.0
+
+
+class _Reports:
+    def __init__(self, report: DynamicReport | None) -> None:
+        self.report = report
+
+    def get(self, sha256: str) -> DynamicReport | None:
+        return self.report
+
+
+def test_build_dataset_fills_missing_report_on_cached_evidence(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    # Kanıt rapor indirilmeden önce üretildiyse sonradan gelen rapor kullanılmalı;
+    # yoksa dinamik kapsam sınıfa göre ayrışır (etiket sızıntısı).
+    cached = make_evidence(dynamic=False)
+    sha = cached.sample.sha256
+    store = EvidenceStore(tmp_path / "evidence")
+    store.put(cached)
+    row = LabelRow(sha256=sha, family="benign", label=0)
+
+    def build(report: DynamicReport | None) -> DatasetRecord:
+        return next(
+            build_dataset(
+                [row],
+                samples_dir=tmp_path / "samples",
+                analyzer=StaticAnalyzer(),
+                reports=_Reports(report),
+                evidence_store=store,
+            )
+        )
+
+    assert build(None).features["has_dynamic"] == 0.0
+    assert store.get(sha).dynamic is None  # type: ignore[union-attr]
+
+    assert build(DynamicReport(sha256=sha, source="test")).features["has_dynamic"] == 1.0
+    assert store.get(sha).dynamic is not None  # type: ignore[union-attr]

@@ -112,6 +112,39 @@ def _print_result(r: AnalysisResult) -> None:
         typer.secho(f"Not: {note}", fg=typer.colors.BRIGHT_BLACK)
 
 
+# --------------------------------------------------------------------------- API
+
+
+_LOOPBACK = {"127.0.0.1", "localhost", "::1"}
+
+
+@app.command()
+def serve(
+    host: Annotated[str, typer.Option(help="Dinlenecek adres")] = "127.0.0.1",
+    port: Annotated[int, typer.Option(min=1, max=65535)] = 8000,
+) -> None:
+    """Mobil uygulama için HTTP API'yi başlatır (pip install -e .[api])."""
+    try:
+        import uvicorn
+
+        from ransomaware.api import create_app
+    except ImportError as exc:
+        typer.secho(
+            "API bağımlılıkları eksik: pip install -e .[api]", fg=typer.colors.RED, err=True
+        )
+        raise typer.Exit(1) from exc
+
+    s = _settings()
+    if host not in _LOOPBACK and s.api_key is None:
+        typer.secho(
+            "Yerel ağa açmadan önce .env içinde RANSOMAWARE_API_KEY ayarlayın.",
+            fg=typer.colors.RED,
+            err=True,
+        )
+        raise typer.Exit(2)
+    uvicorn.run(create_app(s), host=host, port=port)
+
+
 # --------------------------------------------------------------------------- dataset
 
 

@@ -16,6 +16,7 @@ import stat
 import tempfile
 import urllib.request
 from pathlib import Path
+from typing import BinaryIO
 from urllib.parse import unquote, urlparse
 
 from ransomaware.domain import SampleFile
@@ -86,23 +87,36 @@ class SampleResolver:
         if parsed.scheme.lower() not in _ALLOWED_SCHEMES or not parsed.netloc:
             raise SourceError("Yalnızca http/https bağlantıları desteklenir.")
 
+        request = urllib.request.Request(url, headers={"User-Agent": "RansomAware/0.1"})  # noqa: S310 - şema yukarıda doğrulandı
+        with urllib.request.urlopen(request, timeout=self._timeout) as resp:  # noqa: S310
+            final, sha, size = self._quarantine_stream(resp)
+
+        name = Path(unquote(parsed.path)).name or parsed.netloc
+        log.info("URL karantinaya indirildi: %s -> %s", parsed.netloc, final.name)
+        return SampleFile(path=final, sha256=sha, size=size, origin=url, display_name=name)
+
+    # ------------------------------------------------------------------ yükleme (API)
+
+    def from_stream(self, stream: BinaryIO, *, display_name: str, origin: str) -> SampleFile:
+        """Yüklenen dosyayı (ör. mobil uygulamadan) karantinaya yazar; dosya çalıştırılmaz."""
+        final, sha, size = self._quarantine_stream(stream)
+        name = Path(display_name).name or "upload"  # istemcinin verdiği yol parçaları atılır
+        log.info("Yüklenen dosya karantinaya alındı: %s", final.name)
+        return SampleFile(path=final, sha256=sha, size=size, origin=origin, display_name=name)
+
+    def _quarantine_stream(self, stream: BinaryIO) -> tuple[Path, str, int]:
+        """Akışı boyut sınırıyla ``<sha256>.sample`` olarak, uzantısız ve salt okunur yazar."""
         self._quarantine.mkdir(parents=True, exist_ok=True)
         digest = hashlib.sha256()
         size = 0
         fd, tmp_name = tempfile.mkstemp(dir=self._quarantine, suffix=".part")
         tmp = Path(tmp_name)
         try:
-            request = urllib.request.Request(url, headers={"User-Agent": "RansomAware/0.1"})  # noqa: S310 - şema yukarıda doğrulandı
-            with (
-                os.fdopen(fd, "wb") as out,
-                urllib.request.urlopen(  # noqa: S310
-                    request, timeout=self._timeout
-                ) as resp,
-            ):
-                for chunk in iter(lambda: resp.read(_CHUNK), b""):
+            with os.fdopen(fd, "wb") as out:
+                for chunk in iter(lambda: stream.read(_CHUNK), b""):
                     size += len(chunk)
                     if size > self._max_bytes:
-                        raise SourceError("İndirilen dosya boyut sınırını aşıyor.")
+                        raise SourceError("Dosya boyut sınırını aşıyor.")
                     digest.update(chunk)
                     out.write(chunk)
             sha = digest.hexdigest()
@@ -115,7 +129,4 @@ class SampleResolver:
         except Exception:
             tmp.unlink(missing_ok=True)
             raise
-
-        name = Path(unquote(parsed.path)).name or parsed.netloc
-        log.info("URL karantinaya indirildi: %s -> %s", parsed.netloc, final.name)
-        return SampleFile(path=final, sha256=sha, size=size, origin=url, display_name=name)
+        return final, sha, size
