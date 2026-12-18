@@ -18,7 +18,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: pip
       - name: Bağımlılıkları kur
-        run: pip install -e ".[dev,xgboost,tlsh]"
+        run: pip install -e ".[dev,xgboost,tlsh,api]"
       - name: Ruff (lint + format)
         run: |
           ruff check src tests
