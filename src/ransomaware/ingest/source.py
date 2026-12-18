@@ -15,7 +15,7 @@ import os
 import stat
 import tempfile
 import urllib.request
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import BinaryIO
 from urllib.parse import unquote, urlparse
 
@@ -26,6 +26,16 @@ log = get_logger(__name__)
 
 _CHUNK = 1024 * 1024
 _ALLOWED_SCHEMES = frozenset({"http", "https"})
+
+
+def _base_name(name: str) -> str:
+    """İstemciden gelen addan yol parçalarını atar; sunucunun işletim sisteminden bağımsızdır.
+
+    ``PureWindowsPath`` hem ``/`` hem ``\\`` ayırıcısını tanır; Linux'taki ``Path`` ise ``\\``
+    karakterini dosya adının parçası sayar ve ``..\\..\\x.exe`` adını olduğu gibi bırakır.
+    """
+    base = PureWindowsPath(name).name
+    return "" if base in {".", ".."} else base
 
 
 class SourceError(ValueError):
@@ -91,7 +101,7 @@ class SampleResolver:
         with urllib.request.urlopen(request, timeout=self._timeout) as resp:  # noqa: S310
             final, sha, size = self._quarantine_stream(resp)
 
-        name = Path(unquote(parsed.path)).name or parsed.netloc
+        name = _base_name(unquote(parsed.path)) or parsed.netloc
         log.info("URL karantinaya indirildi: %s -> %s", parsed.netloc, final.name)
         return SampleFile(path=final, sha256=sha, size=size, origin=url, display_name=name)
 
@@ -100,7 +110,7 @@ class SampleResolver:
     def from_stream(self, stream: BinaryIO, *, display_name: str, origin: str) -> SampleFile:
         """Yüklenen dosyayı (ör. mobil uygulamadan) karantinaya yazar; dosya çalıştırılmaz."""
         final, sha, size = self._quarantine_stream(stream)
-        name = Path(display_name).name or "upload"  # istemcinin verdiği yol parçaları atılır
+        name = _base_name(display_name) or "upload"  # istemcinin verdiği yol parçaları atılır
         log.info("Yüklenen dosya karantinaya alındı: %s", final.name)
         return SampleFile(path=final, sha256=sha, size=size, origin=origin, display_name=name)
 
