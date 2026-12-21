@@ -8,8 +8,10 @@
 
 from __future__ import annotations
 
+import hashlib
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import anthropic
 
@@ -18,9 +20,11 @@ from ransomaware.agents import (
     LLMConfig,
     SupervisorAgent,
     WorkerAgent,
+    build_client,
 )
+from ransomaware.archive import ArchiveInspector
 from ransomaware.config import Settings
-from ransomaware.decision import apply_guardrails, model_policy
+from ransomaware.decision import apply_guardrails, baseline_level, format_policy, model_policy
 from ransomaware.domain import (
     AnalysisMode,
     AnalysisResult,
@@ -31,18 +35,15 @@ from ransomaware.domain import (
     WorkerAssessment,
 )
 from ransomaware.dynamic import DynamicReportProvider, LocalReportStore
+from ransomaware.explanations import DEFAULT_UNCERTAIN, format_explanation
 from ransomaware.features import vectorize
 from ransomaware.ingest import SampleResolver
 from ransomaware.log import get_logger
 from ransomaware.ml import ModelPredictor
 from ransomaware.static import StaticAnalyzer
+from ransomaware.static.formats import is_zip_archive
 
 log = get_logger(__name__)
-
-_DEFAULT_UNCERTAIN = (
-    "Bu dosya hakkında güvenilir bir karar verecek kadar kanıt bulunamadı. "
-    "Kaynağından emin değilseniz dosyayı çalıştırmayın."
-)
 
 
 @dataclass
@@ -95,7 +96,7 @@ class AnalysisPipeline:
 
         worker = supervisor = None
         if with_agents:
-            client = client or anthropic.Anthropic()
+            client = client or build_client()
             worker = WorkerAgent(
                 client,
                 LLMConfig(
@@ -132,21 +133,33 @@ class AnalysisPipeline:
 
     # ------------------------------------------------------------------ kanıt
 
-    @property
-    def resolver(self) -> SampleResolver:
-        return self._resolver
-
     def collect_evidence(self, target: str) -> Evidence:
         return self.collect_evidence_for(self._resolver.resolve(target))
 
     def collect_evidence_for(self, sample: SampleFile) -> Evidence:
         """Önceden çözümlenmiş (ör. API'ye yüklenmiş) bir dosyanın kanıtını toplar."""
-        static = self._analyzer.analyze(sample.path, sample.sha256)
+        static = self._analyzer.analyze(sample.path, sample.sha256, sample.display_name)
         dynamic = self._reports.get(sample.sha256)
-        return self.with_prediction(Evidence(sample=sample, static=static, dynamic=dynamic))
+        evidence = self.with_prediction(Evidence(sample=sample, static=static, dynamic=dynamic))
+        if not is_zip_archive(static.file_format):
+            return evidence
+        inspector = ArchiveInspector(self._judge_member, lambda e: baseline_level(e, self._s))
+        return evidence.model_copy(update={"archive": inspector.inspect(sample.path.read_bytes())})
+
+    def _judge_member(self, data: bytes, name: str) -> Evidence:
+        """Arşivden bellekte okunan bir dosyanın kanıtı; diske yazılmaz."""
+        sha = hashlib.sha256(data).hexdigest()
+        sample = SampleFile(
+            path=Path(name), sha256=sha, size=len(data), origin="archive", display_name=name
+        )
+        static = self._analyzer.analyze_bytes(data, sha, name)
+        return self.with_prediction(
+            Evidence(sample=sample, static=static, dynamic=self._reports.get(sha))
+        )
 
     def with_prediction(self, evidence: Evidence) -> Evidence:
-        if self._predictor is None:
+        # Model yalnızca PE dosyalarıyla eğitildi; başka biçimlere verdiği olasılık anlamsızdır.
+        if self._predictor is None or not evidence.static.is_pe:
             return evidence
         features = vectorize(evidence.static, evidence.dynamic)
         return evidence.model_copy(update={"prediction": self._predictor.predict(features)})
@@ -168,7 +181,7 @@ class AnalysisPipeline:
                     d = self._dual(evidence)
         except AgentError as exc:
             log.warning("Ajan analizi başarısız: %s", exc)
-            d = _Decision(RiskLevel.UNCERTAIN, _DEFAULT_UNCERTAIN, notes=[f"Ajan hatası: {exc}"])
+            d = _Decision(RiskLevel.UNCERTAIN, DEFAULT_UNCERTAIN, notes=[f"Ajan hatası: {exc}"])
 
         final, guard_notes = apply_guardrails(d.proposed, evidence, self._s)
         notes = [*d.notes, *guard_notes]
@@ -177,7 +190,8 @@ class AnalysisPipeline:
             notes.insert(
                 0, f"Önerilen '{d.proposed.label_tr}' kararı '{final.label_tr}' olarak düzeltildi."
             )
-            explanation = _DEFAULT_UNCERTAIN
+            if final is RiskLevel.UNCERTAIN:
+                explanation = DEFAULT_UNCERTAIN
 
         return AnalysisResult(
             evidence=evidence,
@@ -192,10 +206,13 @@ class AnalysisPipeline:
         )
 
     def _model_only(self, evidence: Evidence) -> _Decision:
-        level = model_policy(evidence.prediction, self._s)
+        if not evidence.static.is_pe:
+            level = format_policy(evidence)
+            return _Decision(level, format_explanation(evidence, level))
         pred = evidence.prediction
+        level = model_policy(pred, self._s)
         if pred is None:
-            return _Decision(level, _DEFAULT_UNCERTAIN, notes=["Model yüklü değil."])
+            return _Decision(level, DEFAULT_UNCERTAIN, notes=["Model yüklü değil."])
         text = (
             f"Model bu dosyanın fidye yazılımı olma olasılığını %{pred.probability * 100:.0f} "
             f"olarak hesapladı; {len(evidence.findings)} teknik bulgu kaydedildi."
@@ -231,7 +248,7 @@ class AnalysisPipeline:
         issues = "; ".join(review.issues) if review and review.issues else "uzlaşı sağlanamadı"
         return _Decision(
             RiskLevel.UNCERTAIN,
-            review.user_explanation if review else _DEFAULT_UNCERTAIN,
+            review.user_explanation if review else DEFAULT_UNCERTAIN,
             w,
             review,
             rounds=rnd,

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import hashlib
-import stat
+from types import SimpleNamespace
 
 import anthropic
 import pytest
@@ -56,20 +56,18 @@ def test_health(settings: Settings) -> None:
     }
 
 
-def test_upload_is_quarantined_and_never_reported_safe_without_model(settings: Settings) -> None:
+def test_upload_is_deleted_and_never_reported_safe_without_model(settings: Settings) -> None:
     r = _upload(_client(settings))
     assert r.status_code == 200
     body = r.json()
     sha = hashlib.sha256(PAYLOAD).hexdigest()
     assert body["sha256"] == sha
     assert body["file_name"] == "fatura.pdf.exe"  # istemcinin yol parçaları atıldı
-    assert body["risk_level"] == "belirsiz"  # model yoksa asla "güvenli" değil
+    assert body["risk_level"] == "supheli"  # "fatura.pdf.exe" programı belge gibi gösteriyor
+    assert body["details"] == []  # teknik ayrıntılar yalnızca ayrıntılı taramada
     assert "path" not in r.text and str(settings.quarantine_dir) not in r.text
 
-    stored = settings.quarantine_dir / f"{sha}.sample"
-    assert stored.read_bytes() == PAYLOAD
-    assert not stored.stat().st_mode & stat.S_IWRITE  # salt okunur
-    assert not list(settings.quarantine_dir.glob("*.part"))
+    assert not list(settings.quarantine_dir.rglob("*"))  # analizden sonra kopya kalmaz
 
 
 def test_oversized_upload_rejected(settings: Settings) -> None:
@@ -111,8 +109,25 @@ def test_hash_lookup_rejects_malformed(settings: Settings, bad: str) -> None:
     assert _client(settings).get(f"/v1/hashes/{bad}").status_code == 422
 
 
-def test_agent_mode_unavailable_returns_503(settings: Settings) -> None:
+def test_detailed_scan_works_without_agents(settings: Settings) -> None:
     client = _client(settings, agents_fail=True)
     r = client.post("/v1/analyze", params={"mode": "dual"}, files={"file": ("x.exe", PAYLOAD)})
-    assert r.status_code == 503
-    assert _upload(client).status_code == 200  # model modu yine çalışır
+    assert r.status_code == 200
+    body = r.json()
+    assert body["mode"] == "model"  # ajan çalışmadıysa çalışmış gibi gösterilmez
+    assert any("ajan" in n for n in body["notes"])
+    assert body["details"][0]["label"] == "Dosya türü"
+
+
+def test_missing_credentials_fall_back_to_local_scan(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Gerçek hat ile: SDK anahtarsız kurulur, hata ilk istekte 500 olarak çıkmamalı."""
+    monkeypatch.setattr(
+        "ransomaware.agents.llm.anthropic.Anthropic",
+        lambda: SimpleNamespace(api_key=None, auth_token=None, credentials=None),
+    )
+    client = TestClient(create_app(settings))
+    r = client.post("/v1/analyze", params={"mode": "dual"}, files={"file": ("x.exe", PAYLOAD)})
+    assert r.status_code == 200
+    assert any("ajan" in n for n in r.json()["notes"])

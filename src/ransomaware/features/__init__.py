@@ -1,4 +1,4 @@
-"""Özellik çıkarımı (İP2-3)."""
+"""Özellik çıkarımı."""
 
 from ransomaware.features.vectorizer import (
     DYNAMIC_FEATURES,

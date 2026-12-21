@@ -25,7 +25,6 @@ class Settings(BaseSettings):
     )
 
     # --- Dizinler -------------------------------------------------------------
-    data_dir: Path = Path("data")
     reports_dir: Path = Path("data/reports")
     evidence_dir: Path = Path("data/processed/evidence")
     quarantine_dir: Path = Path("quarantine")

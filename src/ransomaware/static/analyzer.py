@@ -10,8 +10,9 @@ from pathlib import Path
 
 import pefile
 
-from ransomaware.domain import Finding, SectionInfo, Severity, StaticReport
+from ransomaware.domain import Finding, FormatCategory, SectionInfo, Severity, StaticReport
 from ransomaware.log import get_logger
+from ransomaware.static.formats import inspect_format, name_findings
 from ransomaware.static.indicators import CATEGORIES, PACKED_SECTION_ENTROPY
 
 log = get_logger(__name__)
@@ -63,33 +64,37 @@ def _section_name(raw: bytes) -> str:
 class StaticAnalyzer:
     """Bir dosyayı okuyup ``StaticReport`` üretir. Dosya asla çalıştırılmaz."""
 
-    def __init__(self, yara_scanner: YaraScanner | None = None) -> None:
-        self._yara = yara_scanner
+    def analyze(self, path: Path, sha256: str, name: str | None = None) -> StaticReport:
+        """``name``: kullanıcının gördüğü dosya adı; karantinadaki ad uzantısızdır."""
+        return self.analyze_bytes(path.read_bytes(), sha256, name)
 
-    def analyze(self, path: Path, sha256: str) -> StaticReport:
-        data = path.read_bytes()
+    def analyze_bytes(self, data: bytes, sha256: str, name: str | None = None) -> StaticReport:
         strings = extract_strings(data)
         base: dict[str, object] = {
             "sha256": sha256,
             "size": len(data),
             "entropy": round(shannon_entropy(data), 4),
             "tlsh": _optional_tlsh(data),
-            "yara_matches": self._yara.scan(data) if self._yara else [],
         }
 
         try:
             pe = pefile.PE(data=data, fast_load=False)
         except pefile.PEFormatError as exc:
             counts, matches = _match_indicators(imports=[], strings=strings)
+            file_format, format_findings = inspect_format(data, name)
             findings = _build_findings(counts, matches, sections=[], has_signature=False)
+            if file_format.category in {FormatCategory.PASSIVE, FormatCategory.DOCUMENT}:
+                # Bu türlerde göstergeler yalnızca metin olarak geçer, komut olarak çalışmaz.
+                findings = [f.model_copy(update={"severity": Severity.INFO}) for f in findings]
             return StaticReport.model_validate(
                 {
                     **base,
                     "is_pe": False,
+                    "file_format": file_format,
                     "parse_error": str(exc),
                     "indicator_counts": counts,
                     "indicator_matches": matches,
-                    "findings": findings,
+                    "findings": format_findings + findings,
                 }
             )
 
@@ -110,7 +115,8 @@ class StaticAnalyzer:
             has_signature = bool(sec_dir.VirtualAddress and sec_dir.Size)
             overlay_offset = pe.get_overlay_data_start_offset()
             counts, matches = _match_indicators(imports=imports, strings=strings)
-            findings = _build_findings(counts, matches, sections, has_signature)
+            findings = name_findings(name, is_pe=True)
+            findings += _build_findings(counts, matches, sections, has_signature)
 
             return StaticReport.model_validate(
                 {
@@ -222,21 +228,3 @@ def _build_findings(
             )
         )
     return findings
-
-
-# --------------------------------------------------------------------------- YARA (opsiyonel)
-
-
-class YaraScanner:
-    """``yara-python`` kuruluysa derlenmiş kural setiyle tarama yapar."""
-
-    def __init__(self, rules_dir: Path) -> None:
-        import yara
-
-        files = {p.stem: str(p) for p in sorted(rules_dir.glob("*.yar"))}
-        if not files:
-            raise FileNotFoundError(f"YARA kuralı bulunamadı: {rules_dir}")
-        self._rules = yara.compile(filepaths=files)
-
-    def scan(self, data: bytes) -> list[str]:
-        return sorted({m.rule for m in self._rules.match(data=data, timeout=30)})

@@ -42,13 +42,14 @@ def static_overview(e: Evidence) -> dict[str, Any]:
         "file_entropy": s.entropy,
         "is_pe": s.is_pe,
         "parse_error": s.parse_error,
+        "file_format": s.file_format.model_dump() if s.file_format else None,
+        "archive": e.archive.model_dump(mode="json") if e.archive else None,
         "is_dll": s.is_dll,
         "is_64bit": s.is_64bit,
         "sections": [sec.model_dump() for sec in s.sections],
         "import_count": len(s.imports),
         "has_signature": s.has_signature,
         "has_overlay": s.has_overlay,
-        "yara_matches": s.yara_matches,
         "indicator_counts": {k: v for k, v in s.indicator_counts.items() if v},
     }
 
@@ -114,7 +115,7 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
     {
         "name": "get_static_overview",
         "description": (
-            "PE yapısı, bölümler ve entropi, import sayısı, imza, YARA eşleşmeleri ve "
+            "PE yapısı, bölümler ve entropi, import sayısı, imza ve "
             "gösterge kategorisi sayıları dahil statik analiz özetini döndürür."
         ),
         "strict": True,

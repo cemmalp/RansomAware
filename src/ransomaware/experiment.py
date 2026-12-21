@@ -1,4 +1,4 @@
-"""Deneyler (İP6): model / tek ajan / iki ajan yaklaşımlarının karşılaştırılması.
+"""Deneyler: model / tek ajan / iki ajan yaklaşımlarının karşılaştırılması.
 
 Tüm modlar aynı test örnekleri ve aynı kanıt üzerinde çalıştırılır.
 

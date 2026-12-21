@@ -97,12 +97,29 @@ class SectionInfo(_Frozen):
     writable: bool
 
 
+class FormatCategory(StrEnum):
+    PASSIVE = "passive"
+    DOCUMENT = "document"
+    SCRIPT = "script"
+    ARCHIVE = "archive"
+    UNKNOWN = "unknown"
+
+
+class FileFormat(_Frozen):
+    """PE olmayan dosyanın türü. ``inspected``: etkin içerik denetimi eksiksiz yapılabildi."""
+
+    label: str
+    category: FormatCategory
+    inspected: bool = False
+
+
 class StaticReport(_Frozen):
     sha256: str
     size: int
     entropy: float
     is_pe: bool
     parse_error: str | None = None
+    file_format: FileFormat | None = None
     is_dll: bool = False
     is_64bit: bool = False
     compile_timestamp: int | None = None
@@ -114,6 +131,7 @@ class StaticReport(_Frozen):
     has_overlay: bool = False
     indicator_counts: dict[str, int] = Field(default_factory=dict)
     indicator_matches: dict[str, list[str]] = Field(default_factory=dict)
+    # Artık doldurulmuyor; kayıtlı kanıt dosyaları bu alanı içerdiği için şemada duruyor.
     yara_matches: list[str] = Field(default_factory=list)
     findings: list[Finding] = Field(default_factory=list)
 
@@ -153,6 +171,18 @@ class ModelPrediction(_Frozen):
         return int(self.probability >= self.threshold)
 
 
+class ArchiveReport(_Frozen):
+    """Arşivdeki dosyaların toplu sonucu. ``complete``: hepsi incelenebildi."""
+
+    file_count: int
+    inspected_count: int
+    encrypted: bool
+    complete: bool
+    worst: RiskLevel
+    risky_count: int = 0
+    risky_names: list[str] = Field(default_factory=list)
+
+
 class Evidence(_Frozen):
     """Ajanlara sunulan ve deneylerde yeniden kullanılan tüm kanıt paketi."""
 
@@ -160,11 +190,29 @@ class Evidence(_Frozen):
     static: StaticReport
     dynamic: DynamicReport | None = None
     prediction: ModelPrediction | None = None
+    archive: ArchiveReport | None = None
 
     @property
     def findings(self) -> list[Finding]:
         dyn = self.dynamic.findings if self.dynamic else []
-        return [*self.static.findings, *dyn]
+        return [*self._archive_findings(), *self.static.findings, *dyn]
+
+    def _archive_findings(self) -> list[Finding]:
+        a = self.archive
+        if a is None or not a.risky_count:
+            return []
+        high = a.worst is RiskLevel.HIGH_RISK
+        more = a.risky_count - len(a.risky_names)
+        names = ", ".join(a.risky_names) + (f" ve {more} dosya daha" if more else "")
+        return [
+            Finding(
+                id="S-archived_risk",
+                source="static",
+                category="archived_risk",
+                severity=Severity.HIGH if high else Severity.MEDIUM,
+                description=f"Arşivin içinde riskli dosya var: {names}",
+            )
+        ]
 
 
 # --------------------------------------------------------------------------- ajan çıktıları

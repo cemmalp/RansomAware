@@ -1,0 +1,143 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:ransomaware_mobile/api/client.dart';
+import 'package:ransomaware_mobile/api/models.dart';
+import 'package:ransomaware_mobile/folder_scan.dart';
+import 'package:ransomaware_mobile/history.dart';
+import 'package:ransomaware_mobile/screens/folder_screen.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'api_test.dart' show sampleResult;
+
+/// Dosya adına göre sonuç döndüren sahte sunucu.
+RansomAwareApi _api({int? failWith, bool offline = false}) => RansomAwareApi(
+  baseUrl: Uri.parse('http://localhost:8000'),
+  client: MockClient((req) async {
+    if (offline) throw http.ClientException('refused');
+    final name = RegExp(r'filename="([^"]+)"').firstMatch(req.body)!.group(1)!;
+    if (failWith != null && name.startsWith('bozuk')) {
+      return http.Response('{}', failWith);
+    }
+    final risk = name.startsWith('zararli') ? 'yuksek_risk' : 'guvenli';
+    final detailed = req.url.queryParameters['mode'] == 'dual';
+    return http.Response(
+      jsonEncode({
+        ...sampleResult(risk: risk),
+        'file_name': name,
+        if (detailed)
+          'details': [
+            {'label': 'Dosya türü', 'value': 'Metin dosyası'},
+          ],
+      }),
+      200,
+      headers: {'content-type': 'application/json; charset=utf-8'},
+    );
+  }),
+);
+
+void main() {
+  late Directory dir;
+
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    dir = Directory.systemTemp.createTempSync('ra_folder');
+    Directory('${dir.path}/alt').createSync();
+    for (final n in ['a.txt', 'bozuk.txt', 'alt/zararli.exe']) {
+      File('${dir.path}/$n').writeAsStringSync('sentetik');
+    }
+  });
+  tearDown(() => dir.deleteSync(recursive: true));
+
+  test('lists sub folders and respects the limit', () async {
+    final all = await listFolder(dir.path);
+    expect(all.files.map((f) => f.name).toSet(), {
+      'a.txt',
+      'bozuk.txt',
+      'zararli.exe',
+    });
+    expect(all.truncated, isFalse);
+    expect(all.totalBytes, 24);
+
+    final limited = await listFolder(dir.path, maxFiles: 2);
+    expect(limited.files, hasLength(2));
+    expect(limited.truncated, isTrue);
+  });
+
+  test('puts the riskiest first and keeps failed files visible', () async {
+    final scanner = FolderScanner(
+      api: _api(failWith: 500),
+      files: (await listFolder(dir.path)).files,
+    );
+    await scanner.run();
+
+    expect(scanner.sorted.map((s) => s.file.name), [
+      'zararli.exe',
+      'bozuk.txt',
+      'a.txt',
+    ]);
+    expect(scanner.count(RiskLevel.safe), 1);
+    expect(scanner.errorCount, 1);
+  });
+
+  test('stops when the server is unreachable', () async {
+    final scanner = FolderScanner(
+      api: _api(offline: true),
+      files: (await listFolder(dir.path)).files,
+    );
+    await scanner.run();
+    expect(scanner.fatalError, contains('bağlanılamadı'));
+    expect(scanner.doneCount, 0);
+  });
+
+  testWidgets('asks first, scans, then opens a detailed scan', (tester) async {
+    Future<void> settle(Future<void> Function() action) async {
+      await tester.runAsync(() async {
+        await action();
+        await Future<void>.delayed(const Duration(milliseconds: 400));
+      });
+      await tester.pumpAndSettle();
+    }
+
+    await settle(
+      () => tester.pumpWidget(
+        MaterialApp(
+          home: FolderScreen(
+            path: dir.path,
+            createApi: _api,
+            historyStore: const HistoryStore(),
+          ),
+        ),
+      ),
+    );
+    expect(find.textContaining('3 dosya bulundu'), findsOneWidget);
+    expect(find.textContaining('Yüksek Risk'), findsNothing);
+
+    await settle(() => tester.tap(find.text('Taramayı başlat')));
+    expect(find.text('Tarama bitti: 3 dosya'), findsOneWidget);
+    expect(find.text('Yüksek Risk: 1'), findsOneWidget);
+    expect(find.text('Güvenli: 2'), findsOneWidget);
+
+    await tester.tap(find.text('a.txt'));
+    await tester.pumpAndSettle();
+    await settle(() => tester.tap(find.text('Ayrıntılı tara')));
+    expect(find.text('Metin dosyası'), findsOneWidget);
+
+    final record = (await const HistoryStore().loadFolders()).single;
+    expect(record.name, folderName(dir.path));
+    expect(record.complete, isTrue);
+    expect(record.files.first.path, endsWith('zararli.exe'));
+    expect(record.files.first.result, isNotNull);
+    expect(record.files.last.result, isNull); // güvenli dosyanın yalnızca adı
+  });
+
+  test('folder name never contains the full path', () {
+    expect(folderName(r'D:\belgeler\odev'), 'odev');
+    expect(folderName('/home/ali/odev/'), 'odev');
+    expect(folderName('D:\\'), 'D:');
+  });
+}

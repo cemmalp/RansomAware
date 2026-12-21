@@ -3,7 +3,8 @@
 | Yol | İçerik | Repoda mı? |
 |---|---|---|
 | `labels.csv` | `sha256,family,label,source,first_seen` | Evet |
-| `reports/<sha256>.json` | Sandbox raporları (CAPE veya normalize `DynamicReport` JSON) | Evet |
+| `label_verification.csv` | Etiketlerin bağımsız firmalarla doğrulama sonucu | Evet |
+| `reports/<sha256>.json` | Sandbox raporları (CAPE veya normalize `DynamicReport` JSON) | Hayır (`sources fetch-reports`) |
 | `raw/` | Canlı örnekler (yalnızca izole ortamda) | **Hayır** |
 | `processed/dataset.jsonl` | Özellik veri seti (`ransomaware build-dataset`) | Hayır (üretilir) |
 | `processed/evidence/` | Örnek başına kanıt JSON'u; deneyler canlı örneğe dokunmadan çalışır | Hayır (üretilir) |

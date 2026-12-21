@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
+import anthropic
 import pytest
 
 from ransomaware.agents import LLMConfig, SupervisorAgent, WorkerAgent
@@ -56,6 +58,29 @@ def test_guardrail_blocks_safe_without_model(settings: Settings) -> None:
 def test_guardrail_allows_well_supported_safe(settings: Settings) -> None:
     ev = make_evidence(probability=0.03, high_finding=False)
     assert apply_guardrails(RiskLevel.SAFE, ev, settings) == (RiskLevel.SAFE, [])
+
+
+@pytest.mark.parametrize(
+    ("p", "categories", "expected"),
+    [
+        (0.7, ["recovery_inhibition", "ransom_note"], RiskLevel.HIGH_RISK),
+        (0.7, ["ransom_note", "ransom_note"], RiskLevel.SUSPICIOUS),  # aynı tür iki kez sayılmaz
+        (0.3, ["recovery_inhibition", "ransom_note"], RiskLevel.SUSPICIOUS),  # model katılmıyor
+        (None, ["recovery_inhibition", "ransom_note"], RiskLevel.SUSPICIOUS),
+    ],
+)
+def test_suspicious_is_raised_only_with_corroboration(
+    settings: Settings, p: float | None, categories: list[str], expected: RiskLevel
+) -> None:
+    ev = make_evidence(probability=p)
+    base = ev.static.findings[0]
+    findings = [
+        base.model_copy(update={"id": f"S-{i}", "category": c}) for i, c in enumerate(categories)
+    ]
+    ev = ev.model_copy(update={"static": ev.static.model_copy(update={"findings": findings})})
+    level, notes = apply_guardrails(RiskLevel.SUSPICIOUS, ev, settings)
+    assert level is expected
+    assert bool(notes) is (expected is RiskLevel.HIGH_RISK)
 
 
 def test_guardrail_never_lowers_risk(settings: Settings) -> None:
@@ -152,6 +177,39 @@ def test_refusal_becomes_uncertain(settings: Settings) -> None:
     assert any("reddetti" in n for n in result.notes)
 
 
+def test_model_does_not_score_non_pe_files(settings: Settings, tmp_path: Path) -> None:
+    """Fidye yazılımını anlatan bir belge, model yüzünden "yüksek risk" sayılmamalı."""
+
+    class Predictor:
+        def predict(self, _: object) -> None:
+            raise AssertionError("PE olmayan dosya modele verilmemeli")
+
+    doc = tmp_path / "not.md"
+    doc.write_bytes(b"Your files have been encrypted. vssadmin delete shadows")
+    pipeline = AnalysisPipeline(
+        settings,
+        resolver=SampleResolver(settings.quarantine_dir, max_bytes=settings.max_file_bytes),
+        analyzer=StaticAnalyzer(),
+        reports=LocalReportStore(settings.reports_dir),
+        predictor=Predictor(),  # type: ignore[arg-type]
+    )
+    result = pipeline.analyze(str(doc), AnalysisMode.MODEL_ONLY)
+    assert result.evidence.prediction is None
+    assert result.risk_level is RiskLevel.SAFE  # düz metin; içindeki komut çalışmaz
+
+
+def test_api_failure_becomes_uncertain_without_leaking_details(settings: Settings) -> None:
+    def fail(**_: object) -> None:
+        raise anthropic.AnthropicError("gizli ayrinti")
+
+    client = SimpleNamespace(
+        beta=SimpleNamespace(messages=SimpleNamespace(create=fail)),
+    )
+    result = _decide(settings, client, make_evidence(), AnalysisMode.SINGLE_AGENT)
+    assert result.risk_level is RiskLevel.UNCERTAIN
+    assert not any("gizli" in n for n in result.notes)
+
+
 def test_safe_from_agent_is_overridden_by_guardrail(settings: Settings) -> None:
     client = FakeClient(text_response(worker_payload(risk="guvenli", ids=[])))
     result = _decide(settings, client, make_evidence(probability=0.9), AnalysisMode.SINGLE_AGENT)
@@ -167,7 +225,7 @@ def test_model_only_mode_needs_no_client(settings: Settings) -> None:
 
 
 def test_end_to_end_local_file_model_only(settings: Settings, tmp_path: Path) -> None:
-    p = tmp_path / "script.txt"
+    p = tmp_path / "script.bat"
     p.write_bytes(b"vssadmin delete shadows /all /quiet")
     pipeline = AnalysisPipeline(
         settings,
@@ -176,5 +234,5 @@ def test_end_to_end_local_file_model_only(settings: Settings, tmp_path: Path) ->
         reports=LocalReportStore(settings.reports_dir),
     )
     result = pipeline.analyze(str(p), AnalysisMode.MODEL_ONLY)
-    assert result.risk_level is RiskLevel.UNCERTAIN  # model yok → belirsiz
+    assert result.risk_level is RiskLevel.SUSPICIOUS
     assert any(f.id == "S-recovery_inhibition" for f in result.evidence.findings)

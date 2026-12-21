@@ -9,13 +9,12 @@ import 'package:ransomaware_mobile/api/client.dart';
 import 'package:ransomaware_mobile/main.dart';
 import 'package:ransomaware_mobile/screens/home_screen.dart';
 import 'package:ransomaware_mobile/settings.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api_test.dart' show sampleResult;
 
 class _MemoryStore extends SettingsStore {
-  ServerSettings value = ServerSettings(
-    baseUrl: ServerSettings.defaultBaseUrl,
-  );
+  ServerSettings value = ServerSettings(baseUrl: ServerSettings.defaultBaseUrl);
 
   @override
   Future<ServerSettings> load() async => value;
@@ -26,6 +25,7 @@ class _MemoryStore extends SettingsStore {
 
 void main() {
   testWidgets('pick a file, analyze it and show the verdict', (tester) async {
+    SharedPreferences.setMockInitialValues({});
     final dir = Directory.systemTemp.createTempSync('ra_widget');
     addTearDown(() => dir.deleteSync(recursive: true));
     final file = File('${dir.path}/fatura.pdf.exe')
@@ -79,5 +79,11 @@ void main() {
     expect(find.text('Yüksek Risk'), findsOneWidget);
     expect(find.text('Gölge kopya silme'), findsOneWidget);
     expect(find.textContaining('Açmayın'), findsOneWidget);
+
+    // Sonuç geçmişe de kaydedilir.
+    await tester.tap(find.byTooltip('Geçmiş'));
+    await tester.pumpAndSettle();
+    expect(find.text('fatura.pdf.exe'), findsOneWidget);
+    expect(find.textContaining('Yüksek Risk ·'), findsOneWidget);
   });
 }

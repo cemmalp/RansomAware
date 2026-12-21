@@ -1,4 +1,4 @@
-"""Makine öğrenmesi katmanı (İP3): veri seti, bölme, eğitim, ölçütler ve çıkarım."""
+"""Makine öğrenmesi katmanı: veri seti, bölme, eğitim, ölçütler ve çıkarım."""
 
 from ransomaware.ml.metrics import Metrics, compute_metrics, per_family_recall
 from ransomaware.ml.predictor import ModelPredictor

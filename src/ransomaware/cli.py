@@ -186,11 +186,17 @@ def collect_benign_cmd(
     ext: Annotated[
         list[str] | None, typer.Option(help="Dosya uzantısı (varsayılan .exe, .dll)")
     ] = None,
+    skip_dir: Annotated[
+        list[str] | None, typer.Option(help="Atlanacak ek dizin adı (birden çok kez verilebilir)")
+    ] = None,
+    unsigned_only: Annotated[
+        bool, typer.Option("--unsigned-only", help="Yalnızca gömülü imzası olmayan dosyalar")
+    ] = False,
     labels: Annotated[Path, typer.Option()] = Path("data/labels.csv"),
     seed: int = 42,
 ) -> None:
     """Temiz makinedeki meşru PE dosyalarını 'benign' etiketler (dosyalar kopyalanmaz)."""
-    from ransomaware.ml.benign import DEFAULT_EXTENSIONS, collect_benign
+    from ransomaware.ml.benign import DEFAULT_EXTENSIONS, DEFAULT_SKIP_DIRS, collect_benign
     from ransomaware.ml.dataset import EvidenceStore, append_labels, read_labels
     from ransomaware.static import StaticAnalyzer
 
@@ -203,13 +209,15 @@ def collect_benign_cmd(
         limit=limit,
         max_per_dir=max_per_dir,
         extensions=ext or DEFAULT_EXTENSIONS,
+        skip_dirs=DEFAULT_SKIP_DIRS | set(skip_dir or ()),
+        unsigned_only=unsigned_only,
         known_sha256=known,
         seed=seed,
     )
     added = append_labels(labels, rows)
     typer.echo(
         f"Taranan={stats.scanned} toplanan={stats.collected} mükerrer={stats.duplicates} "
-        f"PE_değil={stats.not_pe} hata={stats.errors}"
+        f"PE_değil={stats.not_pe} imzalı_atlanan={stats.signed_skipped} hata={stats.errors}"
     )
     typer.echo(f"{added} yeni etiket eklendi: {labels}")
 

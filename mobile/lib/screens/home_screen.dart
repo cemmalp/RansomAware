@@ -3,10 +3,16 @@ import 'package:flutter/material.dart';
 
 import '../api/client.dart';
 import '../api/models.dart';
+import '../format.dart';
+import '../history.dart';
 import '../settings.dart';
 import '../widgets/result_view.dart';
+import '../widgets/settings_dialog.dart';
+import '../widgets/turtle_progress.dart';
+import 'folder_screen.dart';
+import 'history_screen.dart';
 
-/// Kullanıcının seçtiği dosya. Telefonda yalnızca yolu ve adı tutulur, içeriği açılmaz.
+/// Kullanıcının seçtiği dosya. Cihazda yalnızca yolu ve adı tutulur, içeriği açılmaz.
 class PickedFile {
   const PickedFile({
     required this.path,
@@ -20,7 +26,7 @@ class PickedFile {
 }
 
 typedef FilePickerFn = Future<PickedFile?> Function();
-typedef ApiBuilder = RansomAwareApi Function(ServerSettings settings);
+typedef FolderPickerFn = Future<String?> Function();
 
 Future<PickedFile?> pickWithSystemPicker() async {
   final f = await FilePicker.pickFile();
@@ -29,19 +35,30 @@ Future<PickedFile?> pickWithSystemPicker() async {
   return PickedFile(path: path, name: f.name, size: await f.length() ?? 0);
 }
 
-RansomAwareApi defaultApiBuilder(ServerSettings s) =>
-    RansomAwareApi(baseUrl: s.uri!, apiKey: s.apiKey);
+/// Android'de seçilen klasör `content://` adresidir ve dosya sistemi gibi listelenemez.
+Future<String?> pickFolderWithSystemPicker() async {
+  final uri = await FilePicker.pickDirectory();
+  if (uri == null) return null;
+  if (!uri.isScheme('file')) {
+    throw UnsupportedError('Klasör listelenemiyor: ${uri.scheme}');
+  }
+  return uri.toFilePath();
+}
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({
     super.key,
     required this.settingsStore,
+    this.historyStore = const HistoryStore(),
     this.pickFile = pickWithSystemPicker,
+    this.pickFolder = pickFolderWithSystemPicker,
     this.buildApi = defaultApiBuilder,
   });
 
   final SettingsStore settingsStore;
+  final HistoryStore historyStore;
   final FilePickerFn pickFile;
+  final FolderPickerFn pickFolder;
   final ApiBuilder buildApi;
 
   @override
@@ -51,7 +68,7 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   ServerSettings? _settings;
   PickedFile? _file;
-  AnalysisMode _mode = AnalysisMode.dual;
+  AnalysisMode _mode = AnalysisMode.model;
   bool _busy = false;
   AnalysisResult? _result;
   String? _error;
@@ -72,6 +89,39 @@ class _HomeScreenState extends State<HomeScreen> {
       _result = null;
       _error = null;
     });
+  }
+
+  Future<void> _scanFolder() async {
+    final settings = _settings;
+    if (settings == null) return;
+    if (settings.uri == null) {
+      setState(() => _error = 'Sunucu adresi geçersiz. Ayarlardan düzeltin.');
+      return;
+    }
+    setState(() => _error = null);
+    final String? path;
+    try {
+      path = await widget.pickFolder();
+    } on UnsupportedError {
+      if (mounted) {
+        setState(
+          () => _error = 'Klasör taraması bu cihazda desteklenmiyor. Dosyaları tek tek seçin.',
+        );
+      }
+      return;
+    }
+    if (path == null || !mounted) return;
+    final folder = path;
+    await Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => FolderScreen(
+          path: folder,
+          createApi: () => widget.buildApi(settings),
+          historyStore: widget.historyStore,
+        ),
+      ),
+    );
   }
 
   Future<void> _analyze() async {
@@ -95,6 +145,7 @@ class _HomeScreenState extends State<HomeScreen> {
         mode: _mode,
       );
       if (mounted) setState(() => _result = r);
+      await _remember(r);
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } catch (_) {
@@ -107,13 +158,31 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  /// Geçmişe yazılamaması, alınmış analiz sonucunu hataya çevirmez.
+  Future<void> _remember(AnalysisResult result) async {
+    try {
+      await widget.historyStore.add(result);
+    } catch (e) {
+      debugPrint('Geçmiş kaydedilemedi: $e');
+    }
+  }
+
+  void _openHistory() {
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => HistoryScreen(store: widget.historyStore),
+      ),
+    );
+  }
+
   Future<void> _openSettings() async {
     final current = _settings;
     if (current == null) return;
     final updated = await showDialog<ServerSettings>(
       context: context,
       builder: (_) =>
-          _SettingsDialog(initial: current, buildApi: widget.buildApi),
+          SettingsDialog(initial: current, buildApi: widget.buildApi),
     );
     if (updated == null) return;
     await widget.settingsStore.save(updated);
@@ -127,8 +196,24 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('RansomAware'),
+        title: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Image.asset(
+              'assets/logo.png',
+              height: 32,
+              excludeFromSemantics: true,
+            ),
+            const SizedBox(width: 10),
+            const Text('RansomAware'),
+          ],
+        ),
         actions: [
+          IconButton(
+            tooltip: 'Geçmiş',
+            icon: const Icon(Icons.history),
+            onPressed: _openHistory,
+          ),
           IconButton(
             tooltip: 'Sunucu ayarları',
             icon: const Icon(Icons.settings_outlined),
@@ -146,22 +231,33 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             const SizedBox(height: 4),
             Text(
-              'Dosya telefonunuzda açılmaz veya çalıştırılmaz; incelenmek üzere '
+              'Dosya cihazınızda açılmaz veya çalıştırılmaz; incelenmek üzere '
               'analiz sunucusuna gönderilir.',
               style: theme.textTheme.bodyMedium,
             ),
             const SizedBox(height: 16),
-            OutlinedButton.icon(
-              onPressed: _busy ? null : _pick,
-              icon: const Icon(Icons.attach_file),
-              label: Text(file == null ? 'Dosya seç' : 'Başka dosya seç'),
+            Wrap(
+              spacing: 12,
+              runSpacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : _pick,
+                  icon: const Icon(Icons.attach_file),
+                  label: Text(file == null ? 'Dosya seç' : 'Başka dosya seç'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _busy || _settings == null ? null : _scanFolder,
+                  icon: const Icon(Icons.folder_open),
+                  label: const Text('Klasör tara'),
+                ),
+              ],
             ),
             if (file != null)
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.insert_drive_file_outlined),
                 title: Text(file.name, overflow: TextOverflow.ellipsis),
-                subtitle: Text(_formatSize(file.size)),
+                subtitle: Text(formatSize(file.size)),
               ),
             const SizedBox(height: 8),
             SegmentedButton<AnalysisMode>(
@@ -186,13 +282,13 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             if (_busy) ...[
               const SizedBox(height: 16),
-              const LinearProgressIndicator(),
-              const SizedBox(height: 8),
               Text(
                 _mode == AnalysisMode.dual
-                    ? 'Analiz ediliyor… Ayrıntılı modda birkaç dakika sürebilir.'
+                    ? 'Ayrıntılı inceleniyor… Yapay zekâ ajanları açıksa birkaç dakika sürebilir.'
                     : 'Analiz ediliyor…',
               ),
+              const SizedBox(height: 8),
+              const TurtleProgress(),
             ],
             if (_error != null) ...[
               const SizedBox(height: 16),
@@ -214,114 +310,6 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
         ),
       ),
-    );
-  }
-}
-
-String _formatSize(int bytes) {
-  if (bytes < 1024) return '$bytes B';
-  if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
-  return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
-}
-
-class _SettingsDialog extends StatefulWidget {
-  const _SettingsDialog({required this.initial, required this.buildApi});
-
-  final ServerSettings initial;
-  final ApiBuilder buildApi;
-
-  @override
-  State<_SettingsDialog> createState() => _SettingsDialogState();
-}
-
-class _SettingsDialogState extends State<_SettingsDialog> {
-  late final _url = TextEditingController(text: widget.initial.baseUrl);
-  late final _key = TextEditingController(text: widget.initial.apiKey);
-  String? _status;
-  bool _testing = false;
-
-  ServerSettings get _current =>
-      ServerSettings(baseUrl: _url.text.trim(), apiKey: _key.text);
-
-  Future<void> _test() async {
-    if (_current.uri == null) {
-      setState(() => _status = 'Adres http:// veya https:// ile başlamalı.');
-      return;
-    }
-    setState(() {
-      _testing = true;
-      _status = null;
-    });
-    final api = widget.buildApi(_current);
-    try {
-      await api.health();
-      _status = 'Bağlantı başarılı.';
-    } on ApiException catch (e) {
-      _status = e.message;
-    } catch (_) {
-      _status = 'Sunucu beklenmeyen bir yanıt verdi.';
-    } finally {
-      api.close();
-      if (mounted) setState(() => _testing = false);
-    }
-  }
-
-  @override
-  void dispose() {
-    _url.dispose();
-    _key.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Sunucu ayarları'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          TextField(
-            controller: _url,
-            keyboardType: TextInputType.url,
-            decoration: const InputDecoration(
-              labelText: 'Sunucu adresi',
-              hintText: 'http://192.168.1.10:8000',
-            ),
-          ),
-          TextField(
-            controller: _key,
-            obscureText: true,
-            decoration: const InputDecoration(
-              labelText: 'API anahtarı (varsa)',
-            ),
-          ),
-          const SizedBox(height: 12),
-          if (_testing) const LinearProgressIndicator(),
-          if (_status != null) Text(_status!),
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: _testing ? null : _test,
-          child: const Text('Bağlantıyı test et'),
-        ),
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Vazgeç'),
-        ),
-        FilledButton(
-          onPressed: () {
-            if (_current.uri == null) {
-              setState(
-                () => _status = 'Adres http:// veya https:// ile başlamalı.',
-              );
-              return;
-            }
-            Navigator.pop(context, _current);
-          },
-          child: const Text('Kaydet'),
-        ),
-      ],
     );
   }
 }

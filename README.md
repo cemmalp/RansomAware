@@ -26,7 +26,7 @@ Mobil uygulamanın Flutter ile geliştirilmesi planlanıp uygulamamızın amacı
 Kullanıcı (dosya yolu / URL)
         │  ingest: hash, boyut sınırı, URL → karantina (dosya asla çalıştırılmaz)
         ▼
-  Statik analiz (PE, import, entropi, dizgi, YARA) ──┐
+  Statik analiz (PE, import, entropi, dizgi) ────────┐
   Sandbox raporu (CAPE / normalize JSON)          ───┼─► Evidence ─► özellik vektörü ─► ML modeli
                                                      │
                      ┌───────────────────────────────┘
@@ -45,26 +45,30 @@ Kullanıcı (dosya yolu / URL)
 
 ### Katmanlar
 
-| Modül | Sorumluluk | İP |
-|---|---|---|
-| `domain/` | Tipli, değiştirilemez veri modelleri (Pydantic) | — |
-| `ingest/` | Dosya yolu / URL çözümleme, karantina, boyut sınırı | İP5 |
-| `static/` | PE analizi, gösterge kategorileri, opsiyonel YARA | İP2 |
-| `dynamic/` | Sandbox raporlarını okuma ve davranış bulguları | İP2 |
-| `features/` | Sabit sıralı özellik vektörü | İP2–3 |
-| `ml/` | Veri seti, sızıntısız bölme, eğitim, ölçütler, çıkarım | İP1, İP3 |
-| `agents/` | Worker ve Supervisor (Claude API) | İP4 |
-| `decision.py` | Deterministik karar kuralları | İP4 |
-| `pipeline.py` | Uçtan uca analiz hattı (`model` / `single` / `dual`) | İP4–5 |
-| `experiment.py` | Tek ajan / iki ajan karşılaştırması | İP6 |
-| `cli.py`, `ui/` | Komut satırı ve Streamlit arayüzü | İP5 |
+| Modül | Sorumluluk |
+|---|---|
+| `domain/` | Tipli, değiştirilemez veri modelleri (Pydantic) |
+| `ingest/` | Dosya yolu / URL çözümleme, karantina, boyut sınırı |
+| `static/` | PE analizi, gösterge kategorileri, diğer dosya türlerinin denetimi |
+| `archive.py` | ZIP arşivlerinin içindeki dosyaların incelenmesi |
+| `dynamic/` | Sandbox raporlarını okuma ve davranış bulguları |
+| `sources/` | MalwareBazaar, Triage ve VirusTotal istemcileri |
+| `features/` | Sabit sıralı özellik vektörü |
+| `ml/` | Veri seti, sızıntısız bölme, eğitim, ölçütler, çıkarım |
+| `agents/` | Worker ve Supervisor (Claude API) |
+| `decision.py`, `explanations.py` | Deterministik karar kuralları ve kullanıcıya gösterilen açıklamalar |
+| `pipeline.py` | Uçtan uca analiz hattı (`model` / `single` / `dual`) |
+| `experiment.py` | Tek ajan / iki ajan karşılaştırması |
+| `api.py`, `details.py` | Uygulamanın kullandığı HTTP API ve teknik ayrıntılar |
+| `cli.py`, `cli_sources.py` | Komut satırı |
+| `mobile/` (kök dizinde) | Flutter uygulaması |
 
 ## Kurulum
 
 ```powershell
 py -m venv .venv
 .\.venv\Scripts\Activate.ps1
-pip install -e ".[dev,xgboost,tlsh]"     # arayüz için: .[ui]   YARA için: .[yara]
+pip install -e ".[dev,xgboost,tlsh,api]"
 copy .env.example .env                   # ANTHROPIC_API_KEY değerini girin
 ```
 
@@ -77,6 +81,8 @@ ransomaware analyze C:\Users\...\setup.exe --mode model --json
 
 # Temiz bir makinede zararsız örnek toplama (dosyalar kopyalanmaz, yalnızca hash + kanıt)
 ransomaware collect-benign --root C:\Windows\System32 --root "C:\Program Files" --limit 2000
+# İmzasız meşru programlar: model "imzasız = zararlı" kısayolunu öğrenmesin diye
+ransomaware collect-benign --root C:\Windows\SysWOW64 --unsigned-only --ext .exe --limit 250
 
 # Zararlı örnek etiketleri ve hazır sandbox raporları
 # (.env: MALWAREBAZAAR_AUTH_KEY, TRIAGE_API_KEY, VIRUSTOTAL_API_KEY)
@@ -94,8 +100,9 @@ ransomaware train --split group          # veya --split temporal
 ransomaware evaluate
 ransomaware experiment --modes model,single,dual --limit 50
 
-# Arayüz
-streamlit run src/ransomaware/ui/app.py
+# Uygulama: önce sunucu, sonra Flutter istemcisi
+ransomaware serve
+cd mobile; flutter run -d windows
 ```
 
 ## Yapay zekâ ajanları
@@ -121,8 +128,17 @@ streamlit run src/ransomaware/ui/app.py
   önceden üretilmiş raporlardan okunur (`data/reports/<sha256>.json`).
 - URL ile analizde dosya kullanıcının makinesine değil karantina dizinine, uzantısız ve
   salt okunur olarak indirilir. URL analizi izole analiz ortamında çalıştırılmalıdır.
+- Windows programı olmayan dosyalar modele verilmez; `static/formats.py` kurallarıyla
+  incelenir (makro, PDF kodu, gizlenmiş program, tehlikeli komut). İçeriği eksiksiz
+  denetlenen resim, metin ve belgeler "Güvenli" olabilir. Komut dosyalarına yalnızca her satırı
+  zararsız olduğu bilinen basit dosyalarsa "Güvenli" denir.
+- ZIP arşivlerinin içindeki dosyalar bellekte tek tek incelenir ve en riskli sonuç gösterilir;
+  şifreli, çok büyük veya iç içe geçmiş arşivlere "Güvenli" denmez.
+- API'ye yüklenen dosyanın kopyası analiz bitince silinir.
 - Yeterli kanıt yoksa sonuç **Belirsiz** olur. "Güvenli" kararı; yüksek önemli bulgu yoksa,
   model olasılığı güvenli eşiğinin altındaysa ve dosya incelenebiliyorsa verilir.
+- Model dosyayı zararlı buluyorsa ve en az iki farklı türde güçlü bulgu varsa (ör. fidye notu ve
+  yedek silme) "Şüpheli" sonucu **Yüksek Risk**'e yükseltilir.
 
 ## Değerlendirme yöntemi
 

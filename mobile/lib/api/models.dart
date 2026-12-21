@@ -24,7 +24,7 @@ enum AnalysisMode {
   dual(
     'dual',
     'Ayrıntılı',
-    'Yapay zekâ ajanları kanıtları inceler (daha uzun sürer)',
+    'Teknik ayrıntıları da gösterir; sunucuda açıksa yapay zekâ ajanları da inceler',
   );
 
   const AnalysisMode(this.wire, this.label, this.description);
@@ -61,10 +61,32 @@ class Finding {
     description: json['description'] as String? ?? '',
   );
 
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'source': source,
+    'severity': severity.name,
+    'description': description,
+  };
+
   final String id;
   final String source;
   final Severity severity;
   final String description;
+}
+
+/// Ayrıntılı taramada gösterilen teknik özet satırı.
+class Detail {
+  const Detail({required this.label, required this.value});
+
+  factory Detail.fromJson(Map<String, dynamic> json) => Detail(
+    label: json['label'] as String? ?? '',
+    value: json['value'] as String? ?? '',
+  );
+
+  Map<String, dynamic> toJson() => {'label': label, 'value': value};
+
+  final String label;
+  final String value;
 }
 
 class AnalysisResult {
@@ -79,6 +101,8 @@ class AnalysisResult {
     required this.notes,
     required this.mode,
     required this.durationS,
+    this.details = const [],
+    this.analyzedAt,
   });
 
   factory AnalysisResult.fromJson(Map<String, dynamic> json) => AnalysisResult(
@@ -96,9 +120,30 @@ class AnalysisResult {
       for (final n in (json['notes'] as List<dynamic>? ?? const []))
         n as String,
     ],
+    details: [
+      for (final d in (json['details'] as List<dynamic>? ?? const []))
+        Detail.fromJson(d as Map<String, dynamic>),
+    ],
     mode: json['mode'] as String? ?? '',
     durationS: (json['duration_s'] as num?)?.toDouble() ?? 0,
+    analyzedAt: DateTime.tryParse(json['analyzed_at'] as String? ?? ''),
   );
+
+  /// Geçmiş kaydı için; [AnalysisResult.fromJson] ile aynı alan adları.
+  Map<String, dynamic> toJson() => {
+    'sha256': sha256,
+    'file_name': fileName,
+    'size': size,
+    'risk_level': riskLevel.wire,
+    'explanation': explanation,
+    'model_probability': modelProbability,
+    'findings': [for (final f in findings) f.toJson()],
+    'notes': notes,
+    'details': [for (final d in details) d.toJson()],
+    'mode': mode,
+    'duration_s': durationS,
+    'analyzed_at': analyzedAt?.toIso8601String(),
+  };
 
   final String sha256;
   final String fileName;
@@ -108,6 +153,8 @@ class AnalysisResult {
   final double? modelProbability;
   final List<Finding> findings;
   final List<String> notes;
+  final List<Detail> details;
   final String mode;
   final double durationS;
+  final DateTime? analyzedAt;
 }

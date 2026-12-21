@@ -1,6 +1,12 @@
-"""Yapay zekâ ajanları (İP4): Worker ve Supervisor."""
+"""Yapay zekâ ajanları: Worker ve Supervisor."""
 
-from ransomaware.agents.llm import AgentError, AgentOutputError, AgentRefusalError, LLMConfig
+from ransomaware.agents.llm import (
+    AgentError,
+    AgentOutputError,
+    AgentRefusalError,
+    LLMConfig,
+    build_client,
+)
 from ransomaware.agents.supervisor import SupervisorAgent
 from ransomaware.agents.worker import AgentLoopLimitError, WorkerAgent
 
@@ -12,4 +18,5 @@ __all__ = [
     "LLMConfig",
     "SupervisorAgent",
     "WorkerAgent",
+    "build_client",
 ]

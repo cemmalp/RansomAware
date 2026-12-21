@@ -1,4 +1,4 @@
-"""Model eğitimi (İP3).
+"""Model eğitimi.
 
 Aday modeller (Random Forest, kuruluysa XGBoost) doğrulama kümesinde F1 ile
 karşılaştırılır; karar eşiği yine doğrulama kümesinde ayarlanır. Test kümesi

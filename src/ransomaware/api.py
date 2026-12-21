@@ -6,7 +6,8 @@ Uç noktalar:
 * ``GET  /v1/hashes/{sha256}``    : yalnızca özet değeriyle, daha önce incelenmiş dosyanın sonucu
 
 Güvenlik ilkeleri:
-* Yüklenen dosya **çalıştırılmaz**; karantinaya uzantısız ve salt okunur yazılır.
+* Yüklenen dosya **çalıştırılmaz**; karantinaya uzantısız ve salt okunur yazılır, analiz
+  bitince silinir. Böylece klasör taramasında kişisel dosyalar sunucuda birikmez.
 * URL ile analiz API'de bilinçli olarak yoktur: sunucunun istemci adına rastgele adreslere
   istek atması (SSRF) istenmez.
 * Yanıtta sunucu üzerindeki dosya yolları ve dosyadan çıkarılan ham dizgiler yer almaz.
@@ -16,8 +17,10 @@ Güvenlik ilkeleri:
 from __future__ import annotations
 
 import secrets
+import tempfile
 from collections.abc import Callable
 from datetime import datetime
+from pathlib import Path as FsPath
 from typing import Annotated
 
 import anthropic
@@ -25,8 +28,9 @@ from fastapi import Depends, FastAPI, File, Header, HTTPException, Path, Query, 
 from pydantic import BaseModel
 
 from ransomaware.config import Settings
+from ransomaware.details import technical_details
 from ransomaware.domain import AnalysisMode, AnalysisResult, FindingSource, RiskLevel, Severity
-from ransomaware.ingest import SourceError
+from ransomaware.ingest import SampleResolver, SourceError
 from ransomaware.log import get_logger
 from ransomaware.ml.dataset import EvidenceStore
 from ransomaware.pipeline import AnalysisPipeline
@@ -39,6 +43,8 @@ _SHA256 = r"^[0-9a-fA-F]{64}$"
 _MULTIPART_OVERHEAD = 64 * 1024
 
 _MODE_QUERY = Query(description="model: yalnızca ML · single: Worker · dual: Worker+Supervisor")
+
+_AGENTS_OFF = "Yapay zekâ ajanları sunucuda açık değil; sonuç model ve teknik inceleme ile verildi."
 
 PipelineFactory = Callable[[bool], AnalysisPipeline]
 """``with_agents`` alır, hazır bir analiz hattı döndürür."""
@@ -54,6 +60,11 @@ class FindingOut(BaseModel):
     description: str
 
 
+class DetailOut(BaseModel):
+    label: str
+    value: str
+
+
 class AnalysisOut(BaseModel):
     sha256: str
     file_name: str
@@ -63,6 +74,7 @@ class AnalysisOut(BaseModel):
     explanation: str
     model_probability: float | None
     findings: list[FindingOut]
+    details: list[DetailOut]
     notes: list[str]
     mode: AnalysisMode
     rounds: int
@@ -70,7 +82,9 @@ class AnalysisOut(BaseModel):
     analyzed_at: datetime
 
     @classmethod
-    def from_result(cls, r: AnalysisResult) -> AnalysisOut:
+    def from_result(
+        cls, r: AnalysisResult, *, detailed: bool, extra_notes: list[str]
+    ) -> AnalysisOut:
         e = r.evidence
         return cls(
             sha256=e.sample.sha256,
@@ -84,7 +98,10 @@ class AnalysisOut(BaseModel):
                 FindingOut(id=f.id, source=f.source, severity=f.severity, description=f.description)
                 for f in e.findings
             ],
-            notes=r.notes,
+            details=[DetailOut(label=k, value=v) for k, v in technical_details(e)]
+            if detailed
+            else [],
+            notes=[*r.notes, *extra_notes],
             mode=r.mode,
             rounds=r.rounds,
             duration_s=r.duration_s,
@@ -109,17 +126,21 @@ def create_app(settings: Settings, pipeline_factory: PipelineFactory | None = No
     pipelines: dict[bool, AnalysisPipeline] = {}
     evidence_store = EvidenceStore(settings.evidence_dir)
 
-    def pipeline_for(mode: AnalysisMode) -> AnalysisPipeline:
+    def pipeline_for(mode: AnalysisMode) -> tuple[AnalysisPipeline, AnalysisMode, list[str]]:
+        """Ajanlar kullanılamıyorsa ayrıntılı tarama model ve teknik incelemeyle sürer."""
         with_agents = mode is not AnalysisMode.MODEL_ONLY
         if with_agents not in pipelines:
             try:
                 pipelines[with_agents] = factory(with_agents)
             except anthropic.AnthropicError as exc:
                 log.warning("Ajanlı analiz hattı kurulamadı: %s", exc)
-                raise HTTPException(
-                    503, "Ajanlı analiz şu an kullanılamıyor; mode=model ile deneyin."
-                ) from exc
-        return pipelines[with_agents]
+                pipeline, fallback, _ = pipeline_for(AnalysisMode.MODEL_ONLY)
+                return pipeline, fallback, [_AGENTS_OFF]
+        return pipelines[with_agents], mode, []
+
+    def respond(result: AnalysisResult, requested: AnalysisMode, notes: list[str]) -> AnalysisOut:
+        detailed = requested is not AnalysisMode.MODEL_ONLY
+        return AnalysisOut.from_result(result, detailed=detailed, extra_notes=notes)
 
     def require_api_key(x_api_key: Annotated[str | None, Header()] = None) -> None:
         expected = settings.api_key
@@ -156,15 +177,20 @@ def create_app(settings: Settings, pipeline_factory: PipelineFactory | None = No
         limit = settings.max_file_bytes + _MULTIPART_OVERHEAD
         if declared and declared.isdigit() and int(declared) > limit:
             raise HTTPException(413, "Dosya boyut sınırını aşıyor.")
-        pipeline = pipeline_for(mode)
-        try:
-            sample = pipeline.resolver.from_stream(
-                file.file, display_name=file.filename or "upload", origin="api-upload"
-            )
-        except SourceError as exc:
-            raise HTTPException(413, str(exc)) from exc
-        result = pipeline.decide(pipeline.collect_evidence_for(sample), mode)
-        return AnalysisOut.from_result(result)
+        pipeline, effective, notes = pipeline_for(mode)
+        settings.quarantine_dir.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(
+            dir=settings.quarantine_dir, prefix="upload-", ignore_cleanup_errors=True
+        ) as tmp:
+            resolver = SampleResolver(FsPath(tmp), max_bytes=settings.max_file_bytes)
+            try:
+                sample = resolver.from_stream(
+                    file.file, display_name=file.filename or "upload", origin="api-upload"
+                )
+            except SourceError as exc:
+                raise HTTPException(413, str(exc)) from exc
+            result = pipeline.decide(pipeline.collect_evidence_for(sample), effective)
+        return respond(result, mode, notes)
 
     @app.get("/v1/hashes/{sha256}")
     def by_hash(
@@ -175,8 +201,8 @@ def create_app(settings: Settings, pipeline_factory: PipelineFactory | None = No
         if evidence is None:
             # Kayıt yokluğu "güvenli" anlamına gelmez; istemci dosyayı yüklemelidir.
             raise HTTPException(404, "Bu özet değeri için kayıt yok; dosyayı yükleyerek inceleyin.")
-        pipeline = pipeline_for(mode)
-        result = pipeline.decide(pipeline.with_prediction(evidence), mode)
-        return AnalysisOut.from_result(result)
+        pipeline, effective, notes = pipeline_for(mode)
+        result = pipeline.decide(pipeline.with_prediction(evidence), effective)
+        return respond(result, mode, notes)
 
     return app

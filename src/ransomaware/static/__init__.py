@@ -1,10 +1,9 @@
-"""Statik analiz katmanı (İP2)."""
+"""Statik analiz katmanı."""
 
 from ransomaware.static.analyzer import (
     StaticAnalyzer,
-    YaraScanner,
     extract_strings,
     shannon_entropy,
 )
 
-__all__ = ["StaticAnalyzer", "YaraScanner", "extract_strings", "shannon_entropy"]
+__all__ = ["StaticAnalyzer", "extract_strings", "shannon_entropy"]

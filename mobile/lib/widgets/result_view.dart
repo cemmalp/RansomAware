@@ -107,6 +107,29 @@ class ResultView extends StatelessWidget {
           )
         else
           for (final f in result.findings) _FindingTile(finding: f),
+        if (result.details.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          Text('Teknik ayrıntılar', style: theme.textTheme.titleMedium),
+          const SizedBox(height: 4),
+          for (final d in result.details)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    flex: 3,
+                    child: Text(
+                      d.label,
+                      style: TextStyle(color: theme.hintColor),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(flex: 2, child: Text(d.value)),
+                ],
+              ),
+            ),
+        ],
         if (result.notes.isNotEmpty) ...[
           const SizedBox(height: 12),
           for (final n in result.notes)

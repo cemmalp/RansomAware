@@ -1,4 +1,4 @@
-"""Zararsız (benign) örnek toplama (İP1).
+"""Zararsız (benign) örnek toplama.
 
 Yerel diskteki meşru PE dosyalarını tarar, statik analiz kanıtını kanıt deposuna yazar
 ve ``labels.csv`` için ``benign`` etiketli satırlar üretir. Dosyaların kendisi
@@ -9,6 +9,8 @@ kopyalanmaz ve repoya girmez.
   rastgele seçilir; böylece tek bir dizin (ör. System32) veri setine hâkim olmaz.
 * WinSxS gibi aynı dosyanın sürümlerini barındıran dizinler varsayılan olarak atlanır.
 * Aynı içerik (aynı SHA-256) yalnızca bir kez alınır.
+* ``unsigned_only`` gömülü imzası olmayan dosyaları seçer. Zararsız sınıfın neredeyse tamamı
+  imzalı olursa model "imzasız = zararlı" kısayolunu öğrenir.
 
 Not: Bir dosyanın sistem dizininde bulunması zararsız olduğunu garanti etmez.
 Toplama yalnızca güvenilir, temiz kurulumlu bir makinede yapılmalıdır.
@@ -43,6 +45,7 @@ class CollectStats:
     collected: int = 0
     duplicates: int = 0
     not_pe: int = 0
+    signed_skipped: int = 0
     errors: int = 0
 
 
@@ -116,11 +119,12 @@ def collect_benign(
     extensions: Iterable[str] = DEFAULT_EXTENSIONS,
     skip_dirs: Iterable[str] = DEFAULT_SKIP_DIRS,
     known_sha256: Iterable[str] = (),
+    unsigned_only: bool = False,
     seed: int = 42,
 ) -> tuple[list[LabelRow], CollectStats]:
     seen = set(known_sha256)
     rows: list[LabelRow] = []
-    scanned = duplicates = not_pe = errors = 0
+    scanned = duplicates = not_pe = signed_skipped = errors = 0
 
     candidates = _iter_candidates(
         roots,
@@ -148,6 +152,9 @@ def collect_benign(
         seen.add(sha)
         if not static.is_pe:
             not_pe += 1
+            continue
+        if unsigned_only and static.has_signature:
+            signed_skipped += 1
             continue
 
         evidence_store.put(
@@ -179,6 +186,7 @@ def collect_benign(
         collected=len(rows),
         duplicates=duplicates,
         not_pe=not_pe,
+        signed_skipped=signed_skipped,
         errors=errors,
     )
     return rows, stats

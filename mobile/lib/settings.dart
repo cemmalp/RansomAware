@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'api/client.dart';
+
 /// Sunucu adresi ve API anahtarı.
 ///
 /// Adres düz ayar olarak, API anahtarı ise cihazın güvenli deposunda
@@ -30,6 +32,11 @@ class ServerSettings {
     return u;
   }
 }
+
+typedef ApiBuilder = RansomAwareApi Function(ServerSettings settings);
+
+RansomAwareApi defaultApiBuilder(ServerSettings s) =>
+    RansomAwareApi(baseUrl: s.uri!, apiKey: s.apiKey);
 
 class SettingsStore {
   SettingsStore({FlutterSecureStorage? secure})

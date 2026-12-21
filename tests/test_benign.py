@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from ransomaware.domain import StaticReport
 from ransomaware.ml.benign import collect_benign
 from ransomaware.ml.dataset import EvidenceStore, LabelRow, append_labels, read_labels
 from ransomaware.static import StaticAnalyzer
@@ -59,6 +60,27 @@ def test_collect_benign_respects_known_and_limits(tmp_path: Path) -> None:
     )
     assert again == []
     assert stats.duplicates == 2
+
+
+@pytest.mark.parametrize("signed", [True, False])
+def test_unsigned_only_skips_signed_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, signed: bool
+) -> None:
+    (tmp_path / "root").mkdir()
+    (tmp_path / "root" / "a.exe").write_bytes(b"MZ")
+
+    def fake(_self: StaticAnalyzer, _path: Path, sha256: str) -> StaticReport:
+        return StaticReport(sha256=sha256, size=2, entropy=1.0, is_pe=True, has_signature=signed)
+
+    monkeypatch.setattr(StaticAnalyzer, "analyze", fake)
+    rows, stats = collect_benign(
+        [tmp_path / "root"],
+        analyzer=StaticAnalyzer(),
+        evidence_store=EvidenceStore(tmp_path / "evidence"),
+        limit=10,
+        unsigned_only=True,
+    )
+    assert (len(rows), stats.signed_skipped) == ((0, 1) if signed else (1, 0))
 
 
 def test_append_labels_does_not_override(tmp_path: Path) -> None:

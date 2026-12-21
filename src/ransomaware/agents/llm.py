@@ -35,6 +35,17 @@ class AgentOutputError(AgentError):
     pass
 
 
+def build_client() -> anthropic.Anthropic:
+    """İstemciyi kurar; kimlik bilgisi yoksa ilk istekte değil, burada hata verir.
+
+    SDK anahtarsız kurulabilir ve ancak istek anında ``TypeError`` fırlatır.
+    """
+    client = anthropic.Anthropic()
+    if not (client.api_key or client.auth_token or client.credentials):
+        raise anthropic.AnthropicError("Claude API anahtarı ayarlı değil (ANTHROPIC_API_KEY).")
+    return client
+
+
 @dataclass(frozen=True, slots=True)
 class LLMConfig:
     model: str
@@ -70,7 +81,12 @@ def create_message(
         kwargs["betas"] = [FALLBACK_BETA]
         kwargs["fallbacks"] = "default"
 
-    response: BetaMessage = client.beta.messages.create(**kwargs)
+    try:
+        response: BetaMessage = client.beta.messages.create(**kwargs)
+    except anthropic.AnthropicError as exc:
+        # Ağ, kota veya yetki hatası analizi çökertmez; sonuç "belirsiz" olur. Hata metni
+        # istemciye döndüğü için yalnızca türü yazılır.
+        raise AgentError(f"Claude API isteği başarısız ({type(exc).__name__}).") from exc
 
     if response.stop_reason == "refusal":
         category = response.stop_details.category if response.stop_details else None

@@ -1,4 +1,4 @@
-"""Veri seti hazırlama (İP1).
+"""Veri seti hazırlama.
 
 * ``labels.csv``: ``sha256,family,label,source,first_seen``
 * Örnekler izole ortamda ``<samples_dir>/<sha256>*`` olarak durur (repoya girmez).

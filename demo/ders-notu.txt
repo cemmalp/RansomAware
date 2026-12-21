@@ -1,0 +1,1 @@
+Hafta 5: statik analiz, dosyayı çalıştırmadan inceleme yöntemidir.
