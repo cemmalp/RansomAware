@@ -17,6 +17,9 @@ from anthropic.types.beta import BetaMessage
 from pydantic import BaseModel, ValidationError
 
 from ransomaware.config import Effort
+from ransomaware.log import get_logger
+
+log = get_logger(__name__)
 
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
@@ -87,6 +90,16 @@ def create_message(
         # Ağ, kota veya yetki hatası analizi çökertmez; sonuç "belirsiz" olur. Hata metni
         # istemciye döndüğü için yalnızca türü yazılır.
         raise AgentError(f"Claude API isteği başarısız ({type(exc).__name__}).") from exc
+
+    usage = response.usage
+    log.info(
+        "Claude API %s: girdi=%d önbellek_yazma=%d önbellek_okuma=%d çıktı=%d token",
+        response.model,
+        usage.input_tokens,
+        usage.cache_creation_input_tokens or 0,
+        usage.cache_read_input_tokens or 0,
+        usage.output_tokens,
+    )
 
     if response.stop_reason == "refusal":
         category = response.stop_details.category if response.stop_details else None

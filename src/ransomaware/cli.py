@@ -5,11 +5,13 @@ ransomaware build-dataset --samples-dir <dizin>
 ransomaware train [--split group|temporal]
 ransomaware evaluate
 ransomaware experiment --modes model,single,dual [--limit N]
+ransomaware watch [--folder <dizin>]
 """
 
 from __future__ import annotations
 
 import json
+import time
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated
@@ -110,6 +112,59 @@ def _print_result(r: AnalysisResult) -> None:
             typer.echo(f"  [{f.severity.value:>6}] {f.id}: {f.description}")
     for note in r.notes:
         typer.secho(f"Not: {note}", fg=typer.colors.BRIGHT_BLACK)
+
+
+# --------------------------------------------------------------------------- watch
+
+
+@app.command()
+def watch(
+    folder: Annotated[
+        Path | None, typer.Option(help="İzlenecek klasör (varsayılan: İndirilenler)")
+    ] = None,
+    interval: Annotated[float, typer.Option(min=0.5, help="Kontrol aralığı (saniye)")] = 2.0,
+    notify_all: Annotated[
+        bool, typer.Option("--notify-all", help="Güvenli dosyalar dahil her sonuç için bildir")
+    ] = False,
+) -> None:
+    """İndirilenler klasörüne gelen dosyaları açmadan inceler, riskliyse bildirim gösterir."""
+    from ransomaware.notify import default_notifier
+    from ransomaware.pipeline import AnalysisPipeline
+    from ransomaware.watch import RISKY, DownloadWatcher
+
+    target = (folder or Path.home() / "Downloads").expanduser()
+    if not target.is_dir():
+        typer.secho(f"Klasör bulunamadı: {target}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(2)
+
+    # Ajanlar kullanılmaz: izleme ücretsiz ve çevrimdışı çalışır, dosya bilgisayardan çıkmaz.
+    pipeline = AnalysisPipeline.from_settings(_settings(), with_agents=False)
+    notifier = default_notifier()
+
+    def analyze(path: Path) -> AnalysisResult:
+        return pipeline.analyze(str(path), AnalysisMode.MODEL_ONLY)
+
+    def notify(path: Path, r: AnalysisResult) -> None:
+        notifier.show(
+            f"RansomAware: {r.risk_level.label_tr}",
+            f"{path.name}: dosyayı açmayın. {r.explanation}",
+        )
+
+    watcher = DownloadWatcher(
+        target, analyze, notify, notify_levels=set(RiskLevel) if notify_all else RISKY
+    )
+    existing = watcher.prime()
+    typer.echo(f"İzleniyor: {target} ({existing} mevcut dosya atlandı). Durdurmak için Ctrl+C.")
+    try:
+        while True:
+            for path, r in watcher.poll():
+                typer.secho(
+                    f"{time.strftime('%H:%M:%S')}  {r.risk_level.label_tr:<11} {path.name}",
+                    fg=_RISK_COLORS[r.risk_level],
+                )
+            time.sleep(interval)
+    except KeyboardInterrupt:
+        typer.echo("İzleme durduruldu.")
 
 
 # --------------------------------------------------------------------------- API

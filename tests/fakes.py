@@ -7,9 +7,18 @@ from collections import deque
 from types import SimpleNamespace
 from typing import Any
 
+_USAGE = SimpleNamespace(
+    input_tokens=100,
+    cache_creation_input_tokens=None,
+    cache_read_input_tokens=50,
+    output_tokens=20,
+)
+
 
 def text_response(payload: dict[str, Any]) -> SimpleNamespace:
     return SimpleNamespace(
+        model="sahte-model",
+        usage=_USAGE,
         stop_reason="end_turn",
         stop_details=None,
         content=[
@@ -21,6 +30,8 @@ def text_response(payload: dict[str, Any]) -> SimpleNamespace:
 
 def tool_response(*calls: tuple[str, dict[str, Any]]) -> SimpleNamespace:
     return SimpleNamespace(
+        model="sahte-model",
+        usage=_USAGE,
         stop_reason="tool_use",
         stop_details=None,
         content=[
@@ -32,6 +43,8 @@ def tool_response(*calls: tuple[str, dict[str, Any]]) -> SimpleNamespace:
 
 def refusal_response() -> SimpleNamespace:
     return SimpleNamespace(
+        model="sahte-model",
+        usage=_USAGE,
         stop_reason="refusal",
         stop_details=SimpleNamespace(category="cyber", explanation=""),
         content=[],

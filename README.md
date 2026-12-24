@@ -59,6 +59,7 @@ Kullanıcı (dosya yolu / URL)
 | `decision.py`, `explanations.py` | Deterministik karar kuralları ve kullanıcıya gösterilen açıklamalar |
 | `pipeline.py` | Uçtan uca analiz hattı (`model` / `single` / `dual`) |
 | `experiment.py` | Tek ajan / iki ajan karşılaştırması |
+| `watch.py`, `notify.py` | İndirilenler klasörünü izleme ve Windows bildirimleri |
 | `api.py`, `details.py` | Uygulamanın kullandığı HTTP API ve teknik ayrıntılar |
 | `cli.py`, `cli_sources.py` | Komut satırı |
 | `mobile/` (kök dizinde) | Flutter uygulaması |
@@ -99,6 +100,9 @@ ransomaware build-dataset --samples-dir D:\izole\samples
 ransomaware train --split group          # veya --split temporal
 ransomaware evaluate
 ransomaware experiment --modes model,single,dual --limit 50
+
+# İndirilenler klasörünü izleme: yeni dosyalar açılmadan incelenir, riskliyse bildirim gelir
+ransomaware watch                 # başka klasör: --folder D:\Indirmeler
 
 # Uygulama: önce sunucu, sonra Flutter istemcisi
 ransomaware serve

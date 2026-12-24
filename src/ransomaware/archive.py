@@ -8,7 +8,6 @@ arşive "güvenli" denmez.
 from __future__ import annotations
 
 import io
-import unicodedata
 import zipfile
 import zlib
 from collections.abc import Callable
@@ -16,6 +15,7 @@ from dataclasses import dataclass
 from pathlib import PureWindowsPath
 
 from ransomaware.domain import ArchiveReport, Evidence, RiskLevel
+from ransomaware.notify import clean_text
 from ransomaware.static.formats import is_active_name, is_zip_archive
 
 Judge = Callable[[bytes, str], Evidence]
@@ -110,5 +110,4 @@ def _base_name(name: str) -> str:
 
 def _display_name(name: str) -> str:
     """Arşivdeki ad saldırgan kontrolündedir; yönü değiştiren ve görünmeyen karakterler atılır."""
-    clean = "".join(c for c in _base_name(name) if unicodedata.category(c)[0] != "C")
-    return clean if len(clean) <= _MAX_NAME_CHARS else clean[: _MAX_NAME_CHARS - 1] + "…"
+    return clean_text(_base_name(name), _MAX_NAME_CHARS)
