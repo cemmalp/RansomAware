@@ -161,10 +161,22 @@ class DynamicReport(_Frozen):
 # --------------------------------------------------------------------------- model
 
 
+class FeatureContribution(_Frozen):
+    """Bir özelliğin model olasılığına SHAP katkısı (olasılık biriminde, işaretli)."""
+
+    feature: str
+    value: float
+    impact: float
+
+
 class ModelPrediction(_Frozen):
     probability: float = Field(ge=0.0, le=1.0)
     threshold: float = Field(ge=0.0, le=1.0)
     model_name: str
+    # Modelin ortalama (taban) olasılığı; taban + katkıların toplamı = probability.
+    base_value: float | None = None
+    # Etkisi en büyük özellikler, büyükten küçüğe. Açıklanamayan modelde boş.
+    contributions: list[FeatureContribution] = Field(default_factory=list)
 
     @property
     def label(self) -> int:

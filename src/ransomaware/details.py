@@ -7,8 +7,11 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from ransomaware.domain import Evidence
+from ransomaware.domain import Evidence, ModelPrediction
+from ransomaware.features import feature_label, format_value
 from ransomaware.static.indicators import CATEGORIES, PACKED_SECTION_ENTROPY
+
+REASON_LIMIT = 3
 
 
 def technical_details(e: Evidence) -> list[tuple[str, str]]:
@@ -38,7 +41,30 @@ def technical_details(e: Evidence) -> list[tuple[str, str]]:
 
     if e.prediction is not None:
         rows.append(("Model", f"%{e.prediction.probability * 100:.0f} ({e.prediction.model_name})"))
+        rows.extend(model_reasons(e.prediction))
     rows.append(("Davranış raporu", e.dynamic.source if e.dynamic else "Yok"))
+    return rows
+
+
+def model_reasons(p: ModelPrediction, limit: int = REASON_LIMIT) -> list[tuple[str, str]]:
+    """Model olasılığını en çok etkileyen özellikler (SHAP), okunur satırlar olarak."""
+    if p.base_value is None or not p.contributions:
+        return []
+    rows = [
+        (
+            "Modelin gerekçesi",
+            f"Ortalama dosya %{p.base_value * 100:.0f}, bu dosya %{p.probability * 100:.0f}",
+        )
+    ]
+    for c in p.contributions[:limit]:
+        way = "artırdı" if c.impact > 0 else "azalttı"
+        points = f"{abs(c.impact) * 100:.0f}"
+        rows.append(
+            (
+                f"• {feature_label(c.feature)}",
+                f"{format_value(c.feature, c.value)} → riski {points} puan {way}",
+            )
+        )
     return rows
 
 

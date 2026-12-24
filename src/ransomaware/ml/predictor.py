@@ -6,9 +6,12 @@ from pathlib import Path
 
 import numpy as np
 
-from ransomaware.domain import ModelPrediction
+from ransomaware.domain import FeatureContribution, ModelPrediction
 from ransomaware.features import FEATURE_NAMES, to_row
+from ransomaware.ml.explain import ForestExplainer
 from ransomaware.ml.training import ModelBundle
+
+TOP_CONTRIBUTIONS = 5
 
 
 class ModelPredictor:
@@ -16,6 +19,7 @@ class ModelPredictor:
         if not set(bundle.feature_names) <= set(FEATURE_NAMES):
             raise ValueError("Model, mevcut özellik şemasıyla eğitilmemiş. Modeli yeniden eğitin.")
         self._bundle = bundle
+        self._explainer = ForestExplainer.for_model(bundle.model)
 
     @classmethod
     def load(cls, path: Path) -> ModelPredictor:
@@ -25,11 +29,32 @@ class ModelPredictor:
     def threshold(self) -> float:
         return self._bundle.threshold
 
-    def predict(self, features: dict[str, float]) -> ModelPrediction:
-        row = np.asarray([to_row(features, tuple(self._bundle.feature_names))], dtype=np.float64)
-        proba = float(self._bundle.predict_proba(row)[0])
+    @property
+    def can_explain(self) -> bool:
+        return self._explainer is not None
+
+    def predict(self, features: dict[str, float], *, explain: bool = True) -> ModelPrediction:
+        """Olasılığı hesaplar; ``explain`` ise en etkili özelliklerin SHAP katkısını ekler."""
+        names = tuple(self._bundle.feature_names)
+        x = np.asarray(to_row(features, names), dtype=np.float64)
+        proba = float(self._bundle.predict_proba(x[None, :])[0])
+        base: float | None = None
+        contributions: list[FeatureContribution] = []
+        if explain and self._explainer is not None:
+            base = round(self._explainer.base_value, 4)
+            phi = self._explainer.shap_values(x)
+            order = np.argsort(-np.abs(phi), kind="stable")[:TOP_CONTRIBUTIONS]
+            contributions = [
+                FeatureContribution(
+                    feature=names[i], value=round(float(x[i]), 4), impact=round(float(phi[i]), 4)
+                )
+                for i in order
+                if abs(phi[i]) >= 1e-4
+            ]
         return ModelPrediction(
             probability=round(proba, 4),
             threshold=self._bundle.threshold,
             model_name=self._bundle.model_name,
+            base_value=base,
+            contributions=contributions,
         )

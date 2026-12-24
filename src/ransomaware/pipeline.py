@@ -153,16 +153,18 @@ class AnalysisPipeline:
             path=Path(name), sha256=sha, size=len(data), origin="archive", display_name=name
         )
         static = self._analyzer.analyze_bytes(data, sha, name)
+        # Arşivde çok sayıda dosya olabilir; üyeler için açıklama (SHAP) hesaplanmaz.
         return self.with_prediction(
-            Evidence(sample=sample, static=static, dynamic=self._reports.get(sha))
+            Evidence(sample=sample, static=static, dynamic=self._reports.get(sha)), explain=False
         )
 
-    def with_prediction(self, evidence: Evidence) -> Evidence:
+    def with_prediction(self, evidence: Evidence, *, explain: bool = True) -> Evidence:
         # Model yalnızca PE dosyalarıyla eğitildi; başka biçimlere verdiği olasılık anlamsızdır.
         if self._predictor is None or not evidence.static.is_pe:
             return evidence
         features = vectorize(evidence.static, evidence.dynamic)
-        return evidence.model_copy(update={"prediction": self._predictor.predict(features)})
+        prediction = self._predictor.predict(features, explain=explain)
+        return evidence.model_copy(update={"prediction": prediction})
 
     # ------------------------------------------------------------------ karar
 

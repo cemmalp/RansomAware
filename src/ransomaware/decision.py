@@ -2,7 +2,12 @@
 
 Ajanlar veya model ne önerirse önersin, "güvenli" sonucu ancak kanıt bunu
 desteklediğinde verilir; "şüpheli" sonucu ise model ve birbirinden bağımsız güçlü bulgular
-aynı yönü gösterdiğinde "yüksek risk"e yükseltilir. Kurallar hiçbir zaman riski azaltmaz.
+aynı yönü gösterdiğinde "yüksek risk"e yükseltilir.
+
+Riski azaltan tek kural: bir Windows programında hiç yüksek önemli bulgu yoksa
+"yüksek risk" önerisi "şüpheli"ye indirilir. Model, paketlenmiş (UPX vb.) güvenli
+programları yalnızca bölüm entropisine bakarak yüksek risk sayabiliyor
+(bkz. experiments/upx_paketleme.md); dosya yine işaretli kalır, kaçırılmaz.
 """
 
 from __future__ import annotations
@@ -58,6 +63,8 @@ def apply_guardrails(
 ) -> tuple[RiskLevel, list[str]]:
     if proposed is RiskLevel.SUSPICIOUS:
         return _corroborate(evidence)
+    if proposed is RiskLevel.HIGH_RISK:
+        return _require_strong_finding(evidence)
     if proposed is not RiskLevel.SAFE:
         return proposed, []
 
@@ -80,6 +87,16 @@ def apply_guardrails(
         )
 
     return (RiskLevel.UNCERTAIN, reasons) if reasons else (RiskLevel.SAFE, [])
+
+
+def _require_strong_finding(evidence: Evidence) -> tuple[RiskLevel, list[str]]:
+    """Windows programında yüksek önemli bulgu yoksa "yüksek risk" kararı verilmez."""
+    if not evidence.static.is_pe or any(f.severity is Severity.HIGH for f in evidence.findings):
+        return RiskLevel.HIGH_RISK, []
+    return RiskLevel.SUSPICIOUS, [
+        "Fidye yazılımına özgü güçlü bir bulgu yok; dosya paketlenmiş ya da şifrelenmiş "
+        "görünüyor olabilir. Bu yüzden yüksek risk yerine şüpheli denildi."
+    ]
 
 
 def _corroborate(evidence: Evidence) -> tuple[RiskLevel, list[str]]:

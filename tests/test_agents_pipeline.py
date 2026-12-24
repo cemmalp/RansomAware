@@ -83,8 +83,21 @@ def test_suspicious_is_raised_only_with_corroboration(
     assert bool(notes) is (expected is RiskLevel.HIGH_RISK)
 
 
-def test_guardrail_never_lowers_risk(settings: Settings) -> None:
-    ev = make_evidence(probability=0.01, high_finding=False)
+def test_guardrail_keeps_high_risk_with_strong_finding(settings: Settings) -> None:
+    ev = make_evidence(probability=0.01, high_finding=True)
+    assert apply_guardrails(RiskLevel.HIGH_RISK, ev, settings) == (RiskLevel.HIGH_RISK, [])
+
+
+def test_guardrail_caps_high_risk_without_strong_finding(settings: Settings) -> None:
+    # Paketlenmiş güvenli programlar: yalnızca entropi yüzünden yüksek risk denmemeli.
+    ev = make_evidence(probability=0.95, high_finding=False)
+    level, notes = apply_guardrails(RiskLevel.HIGH_RISK, ev, settings)
+    assert level is RiskLevel.SUSPICIOUS
+    assert notes
+
+
+def test_guardrail_cap_does_not_touch_non_pe(settings: Settings) -> None:
+    ev = make_evidence(probability=None, high_finding=False, is_pe=False)
     assert apply_guardrails(RiskLevel.HIGH_RISK, ev, settings)[0] is RiskLevel.HIGH_RISK
 
 

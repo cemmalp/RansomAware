@@ -21,6 +21,7 @@ import typer
 from dotenv import load_dotenv
 
 from ransomaware.config import Settings, get_settings
+from ransomaware.details import model_reasons
 from ransomaware.domain import AnalysisMode, AnalysisResult, RiskLevel
 from ransomaware.dynamic import LocalReportStore
 from ransomaware.ingest import SourceError
@@ -107,6 +108,8 @@ def _print_result(r: AnalysisResult) -> None:
     typer.secho(f"Sonuç   : {r.risk_level.label_tr}", fg=_RISK_COLORS[r.risk_level], bold=True)
     if e.prediction:
         typer.echo(f"Model   : %{e.prediction.probability * 100:.0f} ({e.prediction.model_name})")
+        for label, value in model_reasons(e.prediction)[1:]:
+            typer.echo(f"          {label.removeprefix('• ')}: {value}")
     typer.echo(f"Mod     : {r.mode.value}  tur={r.rounds}  süre={r.duration_s}s\n")
     typer.echo(r.explanation + "\n")
     if e.findings:

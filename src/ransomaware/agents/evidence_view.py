@@ -82,6 +82,11 @@ def prediction_summary(e: Evidence) -> dict[str, Any] | None:
         "probability_ransomware": p.probability,
         "threshold": p.threshold,
         "model": p.model_name,
+        # SHAP: taban olasılık + katkılar = olasılık. Pozitif katkı riski artırır.
+        "base_probability": p.base_value,
+        "top_feature_contributions": [
+            {"feature": c.feature, "value": c.value, "impact": c.impact} for c in p.contributions
+        ],
     }
 
 
