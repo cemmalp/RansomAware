@@ -6,6 +6,7 @@ ransomaware train [--split group|temporal]
 ransomaware evaluate
 ransomaware experiment --modes model,single,dual [--limit N]
 ransomaware watch [--folder <dizin>]
+ransomaware canary place | watch | status | remove
 """
 
 from __future__ import annotations
@@ -52,9 +53,11 @@ class FeatureSet(StrEnum):
 
 
 def _register_subcommands() -> None:
+    from ransomaware.cli_canary import canary_app
     from ransomaware.cli_sources import sources_app
 
     app.add_typer(sources_app, name="sources")
+    app.add_typer(canary_app, name="canary")
 
 
 _register_subcommands()
@@ -197,7 +200,7 @@ def serve(
             err=True,
         )
         raise typer.Exit(2)
-    uvicorn.run(create_app(s), host=host, port=port)
+    uvicorn.run(create_app(s, local_only=host in _LOOPBACK), host=host, port=port)
 
 
 # --------------------------------------------------------------------------- dataset

@@ -22,6 +22,9 @@ from tests.conftest import make_evidence
 PAYLOAD = b"sentetik test icerigi, PE degil"
 
 
+LOCAL = "http://127.0.0.1:8000"
+
+
 def _client(settings: Settings, *, agents_fail: bool = False) -> TestClient:
     def factory(with_agents: bool) -> AnalysisPipeline:
         if with_agents and agents_fail:
@@ -33,7 +36,7 @@ def _client(settings: Settings, *, agents_fail: bool = False) -> TestClient:
             reports=LocalReportStore(settings.reports_dir),
         )
 
-    return TestClient(create_app(settings, factory))
+    return TestClient(create_app(settings, factory), base_url=LOCAL)
 
 
 def _upload(client: TestClient, data: bytes = PAYLOAD, **kw: str):  # type: ignore[no-untyped-def]
@@ -127,7 +130,36 @@ def test_missing_credentials_fall_back_to_local_scan(
         "ransomaware.agents.llm.anthropic.Anthropic",
         lambda: SimpleNamespace(api_key=None, auth_token=None, credentials=None),
     )
-    client = TestClient(create_app(settings))
+    client = TestClient(create_app(settings), base_url=LOCAL)
     r = client.post("/v1/analyze", params={"mode": "dual"}, files={"file": ("x.exe", PAYLOAD)})
     assert r.status_code == 200
     assert any("ajan" in n for n in r.json()["notes"])
+
+
+def test_browser_requests_are_rejected(settings: Settings) -> None:
+    """Bir web sitesi kullanıcının tarayıcısı üzerinden ücretli taramayı başlatamamalı."""
+    client = _client(settings)
+    r = client.post(
+        "/v1/analyze",
+        files={"file": ("a.txt", PAYLOAD)},
+        headers={"Origin": "https://kotu-site.example"},
+    )
+    assert r.status_code == 403
+
+
+def test_foreign_host_is_rejected_when_local(settings: Settings) -> None:
+    client = _client(settings)
+    assert client.get("/v1/health", headers={"Host": "kotu-site.example"}).status_code == 403
+    for host in ("127.0.0.1:8000", "localhost", "[::1]:8000"):
+        assert client.get("/v1/health", headers={"Host": host}).status_code == 200
+
+
+def test_lan_mode_accepts_lan_address(settings: Settings) -> None:
+    client = TestClient(create_app(settings, local_only=False), base_url="http://192.168.1.10:8000")
+    assert client.get("/v1/health").status_code == 200
+
+
+def test_api_docs_are_closed(settings: Settings) -> None:
+    client = _client(settings)
+    assert client.get("/docs").status_code == 404
+    assert client.get("/openapi.json").status_code == 404

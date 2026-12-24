@@ -12,19 +12,25 @@ Güvenlik ilkeleri:
   istek atması (SSRF) istenmez.
 * Yanıtta sunucu üzerindeki dosya yolları ve dosyadan çıkarılan ham dizgiler yer almaz.
 * ``RANSOMAWARE_API_KEY`` ayarlıysa her istekte ``X-API-Key`` başlığı gerekir.
+* Tarayıcıdan gelen istekler (``Origin`` başlığı taşıyanlar) reddedilir: ziyaret edilen bir
+  web sitesi kullanıcının tarayıcısı üzerinden yerel sunucuya dosya gönderip ücretli
+  ayrıntılı taramayı başlatamaz. Uygulama tarayıcı olmadığı için bu başlığı göndermez.
+* Yalnızca yerel dinlenirken ``Host`` başlığı da denetlenir (DNS rebinding'e karşı).
+* Otomatik API belge sayfaları (``/docs``, ``/openapi.json``) kapalıdır.
 """
 
 from __future__ import annotations
 
 import secrets
 import tempfile
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 from pathlib import Path as FsPath
 from typing import Annotated
 
 import anthropic
 from fastapi import Depends, FastAPI, File, Header, HTTPException, Path, Query, Request, UploadFile
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 
 from ransomaware.config import Settings
@@ -45,6 +51,8 @@ _MULTIPART_OVERHEAD = 64 * 1024
 _MODE_QUERY = Query(description="model: yalnızca ML · single: Worker · dual: Worker+Supervisor")
 
 _AGENTS_OFF = "Yapay zekâ ajanları sunucuda açık değil; sonuç model ve teknik inceleme ile verildi."
+
+LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "[::1]"})
 
 PipelineFactory = Callable[[bool], AnalysisPipeline]
 """``with_agents`` alır, hazır bir analiz hattı döndürür."""
@@ -119,7 +127,21 @@ class HealthOut(BaseModel):
 # --------------------------------------------------------------------------- uygulama
 
 
-def create_app(settings: Settings, pipeline_factory: PipelineFactory | None = None) -> FastAPI:
+def _host_name(host: str) -> str:
+    """``Host`` başlığından portu atar: ``127.0.0.1:8000`` -> ``127.0.0.1``."""
+    host = host.strip().lower()
+    if host.startswith("["):
+        return host.split("]", 1)[0] + "]"
+    return host.rsplit(":", 1)[0]
+
+
+def create_app(
+    settings: Settings,
+    pipeline_factory: PipelineFactory | None = None,
+    *,
+    local_only: bool = True,
+) -> FastAPI:
+    """``local_only=False`` yalnızca yerel ağa açılırken (API anahtarıyla) kullanılır."""
     factory = pipeline_factory or (
         lambda with_agents: AnalysisPipeline.from_settings(settings, with_agents=with_agents)
     )
@@ -156,7 +178,20 @@ def create_app(settings: Settings, pipeline_factory: PipelineFactory | None = No
         version=API_VERSION,
         description="Dosyaları çalıştırmadan fidye yazılımı riskini değerlendirir.",
         dependencies=[Depends(require_api_key)],
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
     )
+
+    @app.middleware("http")
+    async def reject_browsers_and_foreign_hosts(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        if "origin" in request.headers:
+            return JSONResponse({"detail": "Tarayıcıdan gelen istekler kabul edilmez."}, 403)
+        if local_only and _host_name(request.headers.get("host", "")) not in LOCAL_HOSTS:
+            return JSONResponse({"detail": "Bu sunucu yalnızca yerel bağlantı kabul eder."}, 403)
+        return await call_next(request)
 
     @app.get("/v1/health")
     def health() -> HealthOut:

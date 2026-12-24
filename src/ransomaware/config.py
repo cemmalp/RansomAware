@@ -29,6 +29,8 @@ class Settings(BaseSettings):
     evidence_dir: Path = Path("data/processed/evidence")
     quarantine_dir: Path = Path("quarantine")
     model_path: Path = Path("models/ransomaware.joblib")
+    # Tuzak dosyaların yer ve özet kaydı; proje klasöründen bağımsız, kullanıcıya özel
+    canary_manifest: Path = Path.home() / ".ransomaware" / "canaries.json"
 
     # --- Girdi güvenliği ----------------------------------------------------
     max_file_bytes: int = Field(default=256 * 1024 * 1024, gt=0)

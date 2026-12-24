@@ -6,6 +6,7 @@ import '../api/models.dart';
 import '../format.dart';
 import '../history.dart';
 import '../settings.dart';
+import '../share.dart';
 import '../widgets/result_view.dart';
 import '../widgets/settings_dialog.dart';
 import '../widgets/turtle_progress.dart';
@@ -53,6 +54,7 @@ class HomeScreen extends StatefulWidget {
     this.pickFile = pickWithSystemPicker,
     this.pickFolder = pickFolderWithSystemPicker,
     this.buildApi = defaultApiBuilder,
+    this.shareSource,
   });
 
   final SettingsStore settingsStore;
@@ -60,6 +62,9 @@ class HomeScreen extends StatefulWidget {
   final FilePickerFn pickFile;
   final FolderPickerFn pickFolder;
   final ApiBuilder buildApi;
+
+  /// Boşsa Android paylaş menüsü kullanılır.
+  final ShareSource? shareSource;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -72,13 +77,51 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _busy = false;
   AnalysisResult? _result;
   String? _error;
+  late final Future<void> _settingsLoaded;
+  late final ShareSource _share;
 
   @override
   void initState() {
     super.initState();
-    widget.settingsStore.load().then((s) {
+    _settingsLoaded = widget.settingsStore.load().then((s) {
       if (mounted) setState(() => _settings = s);
     });
+    _share = widget.shareSource ?? AndroidShareSource();
+    _share.listen(_onShared);
+  }
+
+  @override
+  void dispose() {
+    _share.dispose();
+    super.dispose();
+  }
+
+  /// "Paylaş → RansomAware" ile gelen dosya ana ekranda seçilen modla hemen taranır.
+  Future<void> _onShared(SharedFileEvent event) async {
+    await _settingsLoaded;
+    if (!mounted) return;
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    final path = event.path;
+    if (event.error != null || path == null) {
+      setState(() => _error = event.error ?? 'Paylaşılan dosya okunamadı.');
+      return;
+    }
+    if (_busy) {
+      setState(
+        () => _error = 'Önceki kontrol bitince dosyayı tekrar paylaşın.',
+      );
+      return;
+    }
+    setState(() {
+      _file = PickedFile(
+        path: path,
+        name: event.name ?? 'paylasilan-dosya',
+        size: event.size,
+      );
+      _result = null;
+      _error = null;
+    });
+    await _analyze();
   }
 
   Future<void> _pick() async {
