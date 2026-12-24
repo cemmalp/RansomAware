@@ -361,29 +361,50 @@ def experiment(
     dataset: Annotated[Path, typer.Option()] = _DEFAULT_DATASET,
     out: Annotated[Path, typer.Option()] = Path("experiments/results.csv"),
     limit: Annotated[int | None, typer.Option(min=1)] = None,
+    sample: Annotated[
+        int | None,
+        typer.Option(
+            min=2, help="Dengeli ve çeşitli N örnek seç (yarısı zararlı, yarısı zararsız)"
+        ),
+    ] = None,
+    budget: Annotated[
+        float | None, typer.Option(min=0.0, help="Bu dolar tutarı aşılmadan deney durur")
+    ] = None,
     yes: Annotated[bool, typer.Option("--yes", "-y", help="API maliyeti onayını atla")] = False,
 ) -> None:
     """Tek ajan ve iki ajan yaklaşımlarını aynı test örneklerinde karşılaştırır."""
-    from ransomaware.experiment import run_experiment, summarize, write_csv
+    from ransomaware.experiment import run_experiment, select_sample, summarize, write_csv
     from ransomaware.ml import ModelBundle
-    from ransomaware.ml.dataset import EvidenceStore, load_jsonl
+    from ransomaware.ml.dataset import DatasetRecord, EvidenceStore, load_jsonl
     from ransomaware.pipeline import AnalysisPipeline
 
     s = _settings()
     mode_list = [AnalysisMode(m.strip()) for m in modes.split(",") if m.strip()]
     test_ids = set(ModelBundle.load(s.model_path).test_sha256)
-    records = [r for r in load_jsonl(dataset) if r.sha256 in test_ids][:limit]
-
+    records = [r for r in load_jsonl(dataset) if r.sha256 in test_ids]
+    store = EvidenceStore(s.evidence_dir)
     uses_agents = any(m is not AnalysisMode.MODEL_ONLY for m in mode_list)
+    pipeline = AnalysisPipeline.from_settings(s, with_agents=uses_agents)
+
+    if sample is not None:
+
+        def probability(rec: DatasetRecord) -> float | None:
+            stored = store.get(rec.sha256)
+            pred = pipeline.with_prediction(stored).prediction if stored else None
+            return pred.probability if pred else None
+
+        records = select_sample(records, probability, sample)
+    records = records[:limit]
+
     if uses_agents and not yes:
+        cap = f", en fazla {budget:.2f} $" if budget is not None else ""
         typer.confirm(
             f"{len(records)} örnek × {len(mode_list)} mod için Claude API çağrısı yapılacak "
-            "(ücretlidir). Devam edilsin mi?",
+            f"(ücretlidir{cap}). Devam edilsin mi?",
             abort=True,
         )
 
-    pipeline = AnalysisPipeline.from_settings(s, with_agents=uses_agents)
-    rows = run_experiment(pipeline, records, EvidenceStore(s.evidence_dir), mode_list)
+    rows = run_experiment(pipeline, records, store, mode_list, budget_usd=budget)
     write_csv(rows, out)
     typer.echo(json.dumps(summarize(rows), indent=2, ensure_ascii=False))
     typer.echo(f"Ayrıntılar: {out}")

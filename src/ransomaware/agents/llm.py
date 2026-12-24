@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass
 from typing import Any, TypeVar
 
@@ -47,6 +48,60 @@ def build_client() -> anthropic.Anthropic:
     if not (client.api_key or client.auth_token or client.credentials):
         raise anthropic.AnthropicError("Claude API anahtarı ayarlı değil (ANTHROPIC_API_KEY).")
     return client
+
+
+# Milyon token başına dolar: girdi, önbelleğe yazma (5 dk), önbellekten okuma, çıktı.
+# Kaynak: Anthropic fiyat listesi (Aralık 2026). Tabloda olmayan model bu fiyatla hesaplanır.
+PRICES_PER_MTOK: dict[str, tuple[float, float, float, float]] = {
+    "claude-opus-5-5": (4.00, 5.00, 0.20, 20.00),
+}
+_DEFAULT_PRICE = PRICES_PER_MTOK["claude-opus-5-5"]
+
+
+@dataclass(frozen=True, slots=True)
+class UsageTotals:
+    calls: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cost_usd: float = 0.0
+
+    def __sub__(self, other: UsageTotals) -> UsageTotals:
+        return UsageTotals(
+            self.calls - other.calls,
+            self.input_tokens - other.input_tokens,
+            self.output_tokens - other.output_tokens,
+            self.cost_usd - other.cost_usd,
+        )
+
+
+class UsageMeter:
+    """Bu süreçte yapılan tüm Claude API çağrılarının token ve tahmini dolar toplamı."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._totals = UsageTotals()
+
+    def add(self, model: str, usage: Any) -> None:
+        p_in, p_write, p_read, p_out = PRICES_PER_MTOK.get(model, _DEFAULT_PRICE)
+        fresh = usage.input_tokens
+        write = usage.cache_creation_input_tokens or 0
+        read = usage.cache_read_input_tokens or 0
+        cost = (fresh * p_in + write * p_write + read * p_read + usage.output_tokens * p_out) / 1e6
+        with self._lock:
+            t = self._totals
+            self._totals = UsageTotals(
+                t.calls + 1,
+                t.input_tokens + fresh + write + read,
+                t.output_tokens + usage.output_tokens,
+                t.cost_usd + cost,
+            )
+
+    def snapshot(self) -> UsageTotals:
+        with self._lock:
+            return self._totals
+
+
+METER = UsageMeter()
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,6 +147,7 @@ def create_message(
         raise AgentError(f"Claude API isteği başarısız ({type(exc).__name__}).") from exc
 
     usage = response.usage
+    METER.add(response.model, usage)
     log.info(
         "Claude API %s: girdi=%d önbellek_yazma=%d önbellek_okuma=%d çıktı=%d token",
         response.model,

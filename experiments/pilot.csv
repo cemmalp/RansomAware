@@ -1,0 +1,19 @@
+sha256,family,label,mode,risk_level,model_probability,rounds,duration_s,input_tokens,output_tokens,cost_usd,notes
+2b8b37175c09c75394bfbd5a2cf1eff28a4956fb3e7c6f24ea53c1b966d77153,akira,1,model,yuksek_risk,0.7012,0,0.0,0,0,0.0,"Önerilen 'Şüpheli' kararı 'Yüksek Risk' olarak düzeltildi. | Model olasılığı (0.70) ve birbirinden bağımsız 4 güçlü bulgu türü aynı yönü gösteriyor: family_marker, mass_file_modification, ransom_note, recovery_inhibition."
+2b8b37175c09c75394bfbd5a2cf1eff28a4956fb3e7c6f24ea53c1b966d77153,akira,1,single,yuksek_risk,0.7012,1,13.402,8393,928,0.04934,
+2b8b37175c09c75394bfbd5a2cf1eff28a4956fb3e7c6f24ea53c1b966d77153,akira,1,dual,yuksek_risk,0.7012,1,17.97,14298,1622,0.06366,
+1d9544d087058210e84a0ad9650f99c71c85222d6b18e8ea89c6d2eb15ec7543,akira,1,model,yuksek_risk,0.7031,0,0.0,0,0,0.0,"Önerilen 'Şüpheli' kararı 'Yüksek Risk' olarak düzeltildi. | Model olasılığı (0.70) ve birbirinden bağımsız 3 güçlü bulgu türü aynı yönü gösteriyor: family_marker, ransom_note, recovery_inhibition."
+1d9544d087058210e84a0ad9650f99c71c85222d6b18e8ea89c6d2eb15ec7543,akira,1,single,yuksek_risk,0.7031,1,11.335,7958,1082,0.05026,
+1d9544d087058210e84a0ad9650f99c71c85222d6b18e8ea89c6d2eb15ec7543,akira,1,dual,yuksek_risk,0.7031,1,18.064,13284,1803,0.0643,
+51f81938d16384ea7c86f92515bc4a1714791b628e008b61ff974d684a63603f,akira,1,model,yuksek_risk,0.7065,0,0.001,0,0,0.0,"Önerilen 'Şüpheli' kararı 'Yüksek Risk' olarak düzeltildi. | Model olasılığı (0.71) ve birbirinden bağımsız 3 güçlü bulgu türü aynı yönü gösteriyor: family_marker, ransom_note, recovery_inhibition."
+51f81938d16384ea7c86f92515bc4a1714791b628e008b61ff974d684a63603f,akira,1,single,yuksek_risk,0.7065,1,9.691,8057,968,0.04854,
+51f81938d16384ea7c86f92515bc4a1714791b628e008b61ff974d684a63603f,akira,1,dual,yuksek_risk,0.7065,1,20.153,13420,2063,0.06971,
+5e3e889409110f7b7c2400f522b31d77b64fb3ab76ccfb9733acde34a07b7ad3,benign,0,model,belirsiz,0.3877,0,0.0,0,0,0.0,
+5e3e889409110f7b7c2400f522b31d77b64fb3ab76ccfb9733acde34a07b7ad3,benign,0,single,belirsiz,0.3877,1,16.697,10627,1425,0.05317,Önerilen 'Güvenli' kararı 'Belirsiz' olarak düzeltildi. | Model olasılığı (0.39) güvenli eşiğinin (0.20) üzerinde.
+5e3e889409110f7b7c2400f522b31d77b64fb3ab76ccfb9733acde34a07b7ad3,benign,0,dual,belirsiz,0.3877,1,22.074,9133,2051,0.05822,
+b22af8283cade49a2542390542fcc0116f4ae4b5594e124d5e165238deb838ec,benign,0,model,guvenli,0.0159,0,0.0,0,0,0.0,
+b22af8283cade49a2542390542fcc0116f4ae4b5594e124d5e165238deb838ec,benign,0,single,guvenli,0.0159,1,14.965,6470,1305,0.0475,
+b22af8283cade49a2542390542fcc0116f4ae4b5594e124d5e165238deb838ec,benign,0,dual,guvenli,0.0159,1,23.859,10471,2249,0.0663,
+1b71091c1cf4a044251595a0fb9e6376f0d94d82c9c187f328a03b0da59f2ac0,benign,0,model,guvenli,0.0612,0,0.0,0,0,0.0,
+1b71091c1cf4a044251595a0fb9e6376f0d94d82c9c187f328a03b0da59f2ac0,benign,0,single,guvenli,0.0612,1,11.818,6605,1017,0.04238,
+1b71091c1cf4a044251595a0fb9e6376f0d94d82c9c187f328a03b0da59f2ac0,benign,0,dual,guvenli,0.0612,1,23.589,10617,2188,0.06516,
