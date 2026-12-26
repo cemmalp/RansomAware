@@ -124,6 +124,8 @@ void main() {
 
     await tester.tap(find.text('a.txt'));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Ayrıntılı tara'));
+    await tester.pumpAndSettle();
     await settle(() => tester.tap(find.text('Ayrıntılı tara')));
     expect(find.text('Metin dosyası'), findsOneWidget);
 

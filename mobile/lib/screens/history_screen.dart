@@ -4,7 +4,9 @@ import '../api/client.dart';
 import '../api/models.dart';
 import '../format.dart';
 import '../history.dart';
+import '../quarantine.dart';
 import '../widgets/folder_results.dart';
+import '../widgets/quarantine_button.dart';
 import '../widgets/result_view.dart';
 
 /// Önceki analizlerin listesi; bir kayda dokununca sonuç gerekçesiyle açılır.
@@ -292,10 +294,20 @@ class _EmptyHistory extends StatelessWidget {
 
 /// Tek bir analiz sonucu. [onDetailed] verilirse dosya ayrıntılı olarak yeniden taranabilir.
 class ResultDetailScreen extends StatefulWidget {
-  const ResultDetailScreen({super.key, required this.result, this.onDetailed});
+  const ResultDetailScreen({
+    super.key,
+    required this.result,
+    this.onDetailed,
+    this.filePath,
+    this.quarantineStore,
+  });
 
   final AnalysisResult result;
   final Future<AnalysisResult> Function()? onDetailed;
+
+  /// Dosyanın yolu biliniyorsa (canlı klasör taraması) karantinaya alınabilir.
+  final String? filePath;
+  final QuarantineStore? quarantineStore;
 
   @override
   State<ResultDetailScreen> createState() => _ResultDetailScreenState();
@@ -304,6 +316,7 @@ class ResultDetailScreen extends StatefulWidget {
 class _ResultDetailScreenState extends State<ResultDetailScreen> {
   late AnalysisResult _result = widget.result;
   bool _busy = false;
+  bool _quarantined = false;
   String? _error;
 
   Future<void> _runDetailed() async {
@@ -323,6 +336,20 @@ class _ResultDetailScreenState extends State<ResultDetailScreen> {
     }
   }
 
+  Widget? _quarantineButton() {
+    final store = widget.quarantineStore;
+    final path = widget.filePath;
+    if (store == null || path == null) return null;
+    if (!_quarantined && !canQuarantine(_result.riskLevel)) return null;
+    return QuarantineButton(
+      store: store,
+      path: path,
+      result: _result,
+      enabled: !_busy,
+      onQuarantined: () => setState(() => _quarantined = true),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final date = _result.analyzedAt;
@@ -340,8 +367,10 @@ class _ResultDetailScreenState extends State<ResultDetailScreen> {
               ),
               const SizedBox(height: 8),
             ],
-            ResultView(result: _result),
-            if (widget.onDetailed != null && _result.details.isEmpty) ...[
+            ResultView(result: _result, quarantine: _quarantineButton()),
+            if (widget.onDetailed != null &&
+                !_quarantined &&
+                _result.details.isEmpty) ...[
               const SizedBox(height: 16),
               OutlinedButton.icon(
                 onPressed: _busy ? null : _runDetailed,

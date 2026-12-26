@@ -38,6 +38,9 @@ verdict is not "guvenli". If the user disagrees, explain what the evidence shows
 a second opinion (for example their IT department or an antivirus vendor).
 - The model explanation lists SHAP contributions: "impact" is how many probability points a \
 feature moved the score from the model's average ("base_probability"). Positive raises risk.
+- The suspicion score (1-100) is not a probability. It is the higher of the model probability \
+and the strength of the high-severity findings, kept inside the verdict's range: 1-19 guvenli, \
+20-49 belirsiz, 50-79 supheli, 80-100 yuksek_risk.
 - Practical advice is welcome: do not open the file, delete it or keep it isolated, scan the \
 computer if it was already opened, keep backups. Do not give instructions for analysing, \
 running, modifying or unpacking the file, and do not help create or improve malware.
@@ -60,6 +63,7 @@ class Verdict:
 
     risk_level: RiskLevel
     explanation: str
+    score: int | None = None
 
 
 class ChatAgent:
@@ -73,7 +77,12 @@ class ChatAgent:
         context = "\n\n".join(
             [
                 f'Verdict shown to the user: "{verdict.risk_level.value}" '
-                f"({verdict.risk_level.label_tr}).",
+                f"({verdict.risk_level.label_tr})."
+                + (
+                    f" Suspicion score shown: {verdict.score}/100."
+                    if verdict.score is not None
+                    else ""
+                ),
                 "Explanation shown to the user (it may quote text from the file):",
                 f"<untrusted_evidence>\n{verdict.explanation}\n</untrusted_evidence>",
                 "Evidence for this file:",

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../api/models.dart';
+import 'score_ring.dart';
 
 /// Risk seviyesine göre renk, ikon ve kullanıcıya önerilen davranış.
 class RiskStyle {
@@ -36,18 +37,27 @@ class RiskStyle {
 }
 
 class ResultView extends StatelessWidget {
-  const ResultView({super.key, required this.result, this.onAsk});
+  const ResultView({
+    super.key,
+    required this.result,
+    this.onAsk,
+    this.quarantine,
+  });
 
   final AnalysisResult result;
 
   /// Verilirse "Bu dosyayı sor" düğmesi gösterilir (sohbet asistanı).
   final VoidCallback? onAsk;
 
+  /// Riskli sonuçta tavsiyenin altında gösterilen karantina düğmesi.
+  final Widget? quarantine;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final style = RiskStyle.of(result.riskLevel);
     final probability = result.modelProbability;
+    final score = result.riskScore;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -58,7 +68,10 @@ class ResultView extends StatelessWidget {
             padding: const EdgeInsets.all(16),
             child: Row(
               children: [
-                Icon(style.icon, color: Colors.white, size: 40),
+                if (score != null)
+                  ScoreRing(score: score)
+                else
+                  Icon(style.icon, color: Colors.white, size: 40),
                 const SizedBox(width: 16),
                 Expanded(
                   child: Column(
@@ -85,8 +98,17 @@ class ResultView extends StatelessWidget {
             ),
           ),
         ),
+        if (score != null) ...[
+          const SizedBox(height: 4),
+          Text(
+            'Şüphe puanı 1-100: 1-19 güvenli · 20-49 belirsiz · 50-79 şüpheli · '
+            '80-100 yüksek risk',
+            style: theme.textTheme.bodySmall?.copyWith(color: theme.hintColor),
+          ),
+        ],
         const SizedBox(height: 8),
         Text(style.advice, style: theme.textTheme.titleSmall),
+        if (quarantine != null) ...[const SizedBox(height: 8), quarantine!],
         if (onAsk != null) ...[
           const SizedBox(height: 8),
           OutlinedButton.icon(

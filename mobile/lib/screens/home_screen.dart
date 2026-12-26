@@ -5,14 +5,17 @@ import '../api/client.dart';
 import '../api/models.dart';
 import '../format.dart';
 import '../history.dart';
+import '../quarantine.dart';
 import '../settings.dart';
 import '../share.dart';
+import '../widgets/quarantine_button.dart';
 import '../widgets/result_view.dart';
 import '../widgets/settings_dialog.dart';
 import '../widgets/turtle_progress.dart';
 import 'chat_screen.dart';
 import 'folder_screen.dart';
 import 'history_screen.dart';
+import 'quarantine_screen.dart';
 
 /// Kullanıcının seçtiği dosya. Cihazda yalnızca yolu ve adı tutulur, içeriği açılmaz.
 class PickedFile {
@@ -56,6 +59,7 @@ class HomeScreen extends StatefulWidget {
     this.pickFolder = pickFolderWithSystemPicker,
     this.buildApi = defaultApiBuilder,
     this.shareSource,
+    this.quarantineStore,
   });
 
   final SettingsStore settingsStore;
@@ -67,6 +71,9 @@ class HomeScreen extends StatefulWidget {
   /// Boşsa Android paylaş menüsü kullanılır.
   final ShareSource? shareSource;
 
+  /// Boşsa cihazın karantina klasörü kullanılır (yalnızca Windows).
+  final QuarantineStore? quarantineStore;
+
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
@@ -77,9 +84,14 @@ class _HomeScreenState extends State<HomeScreen> {
   AnalysisMode _mode = AnalysisMode.model;
   bool _busy = false;
   AnalysisResult? _result;
+
+  /// [_result] hangi dosyaya aitse onun yolu; karantina için gerekir.
+  String? _resultPath;
   String? _error;
   late final Future<void> _settingsLoaded;
   late final ShareSource _share;
+  late final QuarantineStore? _quarantine =
+      widget.quarantineStore ?? QuarantineStore.forDevice();
 
   @override
   void initState() {
@@ -163,6 +175,7 @@ class _HomeScreenState extends State<HomeScreen> {
           path: folder,
           createApi: () => widget.buildApi(settings),
           historyStore: widget.historyStore,
+          quarantineStore: _quarantine,
         ),
       ),
     );
@@ -188,7 +201,12 @@ class _HomeScreenState extends State<HomeScreen> {
         fileName: file.name,
         mode: _mode,
       );
-      if (mounted) setState(() => _result = r);
+      if (mounted) {
+        setState(() {
+          _result = r;
+          _resultPath = file.path;
+        });
+      }
       await _remember(r);
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
@@ -213,6 +231,22 @@ class _HomeScreenState extends State<HomeScreen> {
           createApi: () => widget.buildApi(settings),
         ),
       ),
+    );
+  }
+
+  Widget? _quarantineButton() {
+    final store = _quarantine;
+    final result = _result;
+    final path = _resultPath;
+    if (store == null || result == null || path == null) return null;
+    if (!canQuarantine(result.riskLevel)) return null;
+    return QuarantineButton(
+      key: ObjectKey(result),
+      store: store,
+      path: path,
+      result: result,
+      // Dosya artık yerinde değil; yeniden taranamaz.
+      onQuarantined: () => setState(() => _file = null),
     );
   }
 
@@ -267,6 +301,12 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
         ),
         actions: [
+          if (_quarantine != null)
+            IconButton(
+              tooltip: 'Karantina',
+              icon: const Icon(Icons.inventory_2_outlined),
+              onPressed: () => openQuarantine(context, _quarantine),
+            ),
           IconButton(
             tooltip: 'Geçmiş',
             icon: const Icon(Icons.history),
@@ -363,7 +403,11 @@ class _HomeScreenState extends State<HomeScreen> {
             ],
             if (_result != null) ...[
               const SizedBox(height: 16),
-              ResultView(result: _result!, onAsk: _openChat),
+              ResultView(
+                result: _result!,
+                onAsk: _openChat,
+                quarantine: _quarantineButton(),
+              ),
             ],
           ],
         ),

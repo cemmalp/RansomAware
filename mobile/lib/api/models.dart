@@ -101,6 +101,7 @@ class AnalysisResult {
     required this.notes,
     required this.mode,
     required this.durationS,
+    this.riskScore,
     this.details = const [],
     this.analyzedAt,
   });
@@ -110,6 +111,7 @@ class AnalysisResult {
     fileName: json['file_name'] as String? ?? '',
     size: (json['size'] as num?)?.toInt() ?? 0,
     riskLevel: RiskLevel.parse(json['risk_level'] as String?),
+    riskScore: (json['risk_score'] as num?)?.round().clamp(1, 100),
     explanation: json['explanation'] as String? ?? '',
     modelProbability: (json['model_probability'] as num?)?.toDouble(),
     findings: [
@@ -135,6 +137,7 @@ class AnalysisResult {
     'file_name': fileName,
     'size': size,
     'risk_level': riskLevel.wire,
+    'risk_score': riskScore,
     'explanation': explanation,
     'model_probability': modelProbability,
     'findings': [for (final f in findings) f.toJson()],
@@ -149,6 +152,9 @@ class AnalysisResult {
   final String fileName;
   final int size;
   final RiskLevel riskLevel;
+
+  /// 1-100 arası şüphe puanı; puan eklenmeden önceki geçmiş kayıtlarında yoktur.
+  final int? riskScore;
   final String explanation;
   final double? modelProbability;
   final List<Finding> findings;

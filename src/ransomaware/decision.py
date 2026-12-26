@@ -2,7 +2,9 @@
 
 Ajanlar veya model ne önerirse önersin, "güvenli" sonucu ancak kanıt bunu
 desteklediğinde verilir; "şüpheli" sonucu ise model ve birbirinden bağımsız güçlü bulgular
-aynı yönü gösterdiğinde "yüksek risk"e yükseltilir.
+aynı yönü gösterdiğinde "yüksek risk"e yükseltilir. En az iki farklı türde güçlü bulgu varsa
+sonuç hiçbir zaman "şüpheli"nin altında kalmaz: model tanımadığı bir sürüme düşük olasılık
+verebilir (bkz. experiments/akira_genis.md).
 
 Riski azaltan tek kural: bir Windows programında hiç yüksek önemli bulgu yoksa
 "yüksek risk" önerisi "şüpheli"ye indirilir. Model, paketlenmiş (UPX vb.) güvenli
@@ -17,6 +19,41 @@ from ransomaware.domain import Evidence, FormatCategory, ModelPrediction, RiskLe
 
 # "Şüpheli"yi "yüksek risk"e yükseltmek için gereken, farklı kategorideki yüksek önemli bulgu
 MIN_CORROBORATING_CATEGORIES = 2
+
+# Kullanıcıya gösterilen 1-100 şüphe puanının seviyelere göre aralıkları
+SCORE_BANDS: dict[RiskLevel, tuple[int, int]] = {
+    RiskLevel.SAFE: (1, 19),
+    RiskLevel.UNCERTAIN: (20, 49),
+    RiskLevel.SUSPICIOUS: (50, 79),
+    RiskLevel.HIGH_RISK: (80, 100),
+}
+# Farklı türdeki güçlü bulgu sayısının (0, 1, 2, ...) puana karşılığı
+_FINDING_SCORES = (0, 50, 80, 90, 96)
+# Model sonucu ve güçlü bulgu yokken "belirsiz" puanı: düşük görünüp güven vermemeli
+_NO_EVIDENCE_SCORE = 40
+
+
+def _high_categories(evidence: Evidence) -> list[str]:
+    return sorted({f.category for f in evidence.findings if f.severity is Severity.HIGH})
+
+
+def risk_score(level: RiskLevel, evidence: Evidence) -> int:
+    """Verilmiş kararın 1-100 arası şüphe puanı.
+
+    Model olasılığı ile güçlü bulguların yüksek olanıdır ve her zaman kararın aralığında kalır;
+    böylece sayı ile yazı çelişmez. Puan bir olasılık değildir ve kararı değiştirmez.
+    """
+    strong = len(_high_categories(evidence))
+    score = _FINDING_SCORES[min(strong, len(_FINDING_SCORES) - 1)]
+    if evidence.prediction is not None:
+        score = max(score, round(evidence.prediction.probability * 100))
+    elif not strong:
+        score = _NO_EVIDENCE_SCORE
+    low, high = SCORE_BANDS[level]
+    # Modelin bakmadığı temiz dosyada (resim, metin) elde kuşku nedeni yoktur.
+    if level is RiskLevel.SAFE and evidence.prediction is None:
+        return low
+    return min(max(score, low), high)
 
 
 def model_policy(prediction: ModelPrediction | None, s: Settings) -> RiskLevel:
@@ -65,6 +102,12 @@ def apply_guardrails(
         return _corroborate(evidence)
     if proposed is RiskLevel.HIGH_RISK:
         return _require_strong_finding(evidence)
+    strong = _high_categories(evidence)
+    if len(strong) >= MIN_CORROBORATING_CATEGORIES:
+        return RiskLevel.SUSPICIOUS, [
+            f"Dosyada {len(strong)} farklı türde güçlü bulgu var ({', '.join(strong)}); "
+            "bu yüzden sonuç en az şüpheli sayıldı."
+        ]
     if proposed is not RiskLevel.SAFE:
         return proposed, []
 
@@ -102,7 +145,7 @@ def _require_strong_finding(evidence: Evidence) -> tuple[RiskLevel, list[str]]:
 def _corroborate(evidence: Evidence) -> tuple[RiskLevel, list[str]]:
     """Model zararlı diyorsa ve en az iki farklı türde güçlü bulgu varsa riski yükseltir."""
     pred = evidence.prediction
-    categories = sorted({f.category for f in evidence.findings if f.severity is Severity.HIGH})
+    categories = _high_categories(evidence)
     if (
         pred is None
         or pred.probability < pred.threshold

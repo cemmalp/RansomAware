@@ -13,6 +13,7 @@ Map<String, dynamic> sampleResult({String risk = 'yuksek_risk'}) => {
   'size': 21,
   'risk_level': risk,
   'risk_label': 'Yüksek Risk',
+  'risk_score': 93,
   'explanation': 'Gölge kopyaları silen komutlar bulundu.',
   'model_probability': 0.93,
   'findings': [
@@ -46,6 +47,8 @@ void main() {
     expect(r.riskLevel, RiskLevel.highRisk);
     expect(r.findings.single.severity, Severity.high);
     expect(r.modelProbability, closeTo(0.93, 1e-9));
+    expect(r.riskScore, 93);
+    expect(AnalysisResult.fromJson(r.toJson()).riskScore, 93);
 
     expect(
       AnalysisResult.fromJson(sampleResult(risk: 'bilinmeyen')).riskLevel,

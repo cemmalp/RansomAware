@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from itertools import pairwise
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -11,7 +12,7 @@ from ransomaware.agents import LLMConfig, SupervisorAgent, WorkerAgent
 from ransomaware.agents.evidence_view import EvidenceTools
 from ransomaware.agents.llm import FALLBACK_BETA
 from ransomaware.config import Settings
-from ransomaware.decision import apply_guardrails, model_policy
+from ransomaware.decision import SCORE_BANDS, apply_guardrails, model_policy, risk_score
 from ransomaware.domain import AnalysisMode, Evidence, RiskLevel
 from ransomaware.dynamic import LocalReportStore
 from ransomaware.ingest import SampleResolver
@@ -81,6 +82,48 @@ def test_suspicious_is_raised_only_with_corroboration(
     level, notes = apply_guardrails(RiskLevel.SUSPICIOUS, ev, settings)
     assert level is expected
     assert bool(notes) is (expected is RiskLevel.HIGH_RISK)
+
+
+def _with_strong_findings(ev: Evidence, *categories: str) -> Evidence:
+    base = make_evidence().static.findings[0]
+    findings = [base.model_copy(update={"id": f"S-{c}", "category": c}) for c in categories]
+    return ev.model_copy(update={"static": ev.static.model_copy(update={"findings": findings})})
+
+
+@pytest.mark.parametrize("proposed", [RiskLevel.SAFE, RiskLevel.UNCERTAIN])
+def test_two_kinds_of_strong_findings_are_at_least_suspicious(
+    settings: Settings, proposed: RiskLevel
+) -> None:
+    # Megazord: fidye notu ve aile izi var, ama model bu sürümü tanımıyor.
+    ev = _with_strong_findings(make_evidence(probability=0.25), "ransom_note", "family_marker")
+    level, notes = apply_guardrails(proposed, ev, settings)
+    assert level is RiskLevel.SUSPICIOUS
+    assert notes
+    one = _with_strong_findings(make_evidence(probability=0.25), "ransom_note")
+    assert apply_guardrails(proposed, one, settings)[0] is RiskLevel.UNCERTAIN
+
+
+def test_score_always_matches_the_verdict() -> None:
+    edges = [SCORE_BANDS[lv] for lv in SCORE_BANDS]
+    assert edges[0][0] == 1
+    assert edges[-1][1] == 100
+    assert all(a[1] + 1 == b[0] for a, b in pairwise(edges))
+    for level, (low, high) in SCORE_BANDS.items():
+        for p in (None, 0.0, 0.3, 0.72, 1.0):
+            for n in range(6):
+                ev = _with_strong_findings(make_evidence(probability=p), *"abcdef"[:n])
+                assert low <= risk_score(level, ev) <= high
+
+
+def test_score_follows_model_and_findings() -> None:
+    clean = make_evidence(probability=0.05, high_finding=False)
+    assert risk_score(RiskLevel.SAFE, clean) == 5
+    assert risk_score(RiskLevel.UNCERTAIN, make_evidence(probability=0.3, high_finding=False)) == 30
+    strong = _with_strong_findings(make_evidence(probability=0.72), "a", "b", "c")
+    assert risk_score(RiskLevel.HIGH_RISK, strong) == 90
+    unknown = make_evidence(probability=None, high_finding=False, is_pe=False)
+    assert risk_score(RiskLevel.UNCERTAIN, unknown) == 40
+    assert risk_score(RiskLevel.SAFE, unknown) == 1
 
 
 def test_guardrail_keeps_high_risk_with_strong_finding(settings: Settings) -> None:

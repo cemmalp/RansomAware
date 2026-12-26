@@ -5,6 +5,7 @@ import '../api/models.dart';
 import '../folder_scan.dart';
 import '../format.dart';
 import '../history.dart';
+import '../quarantine.dart';
 import '../widgets/folder_results.dart';
 import '../widgets/turtle_progress.dart';
 import 'history_screen.dart';
@@ -16,11 +17,15 @@ class FolderScreen extends StatefulWidget {
     required this.path,
     required this.createApi,
     required this.historyStore,
+    this.quarantineStore,
   });
 
   final String path;
   final RansomAwareApi Function() createApi;
   final HistoryStore historyStore;
+
+  /// Boşsa karantina düğmesi gösterilmez.
+  final QuarantineStore? quarantineStore;
 
   @override
   State<FolderScreen> createState() => _FolderScreenState();
@@ -112,6 +117,8 @@ class _FolderScreenState extends State<FolderScreen> {
                       builder: (_) => ResultDetailScreen(
                         result: s.result!,
                         onDetailed: () => _detailed(s.file),
+                        filePath: s.file.path,
+                        quarantineStore: widget.quarantineStore,
                       ),
                     ),
                   ),

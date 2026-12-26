@@ -40,6 +40,7 @@ from pydantic import BaseModel, Field
 from ransomaware.agents.chat import ChatAgent, ChatTurn, Role, Verdict
 from ransomaware.agents.llm import AgentError, LLMConfig, build_client
 from ransomaware.config import Settings
+from ransomaware.decision import risk_score
 from ransomaware.details import technical_details
 from ransomaware.domain import (
     AnalysisMode,
@@ -98,6 +99,7 @@ class AnalysisOut(BaseModel):
     size: int
     risk_level: RiskLevel
     risk_label: str
+    risk_score: int
     explanation: str
     model_probability: float | None
     findings: list[FindingOut]
@@ -119,6 +121,7 @@ class AnalysisOut(BaseModel):
             size=e.sample.size,
             risk_level=r.risk_level,
             risk_label=r.risk_level.label_tr,
+            risk_score=risk_score(r.risk_level, e),
             explanation=r.explanation,
             model_probability=e.prediction.probability if e.prediction else None,
             findings=[
@@ -332,8 +335,11 @@ def create_app(
             raise HTTPException(404, "Bu dosyanın kaydı yok; sormak için dosyayı yeniden tarayın.")
         agent = chat_agent()
         history = [ChatTurn(m.role, m.content) for m in body.messages]
+        verdict = Verdict(
+            body.risk_level, body.explanation, score=risk_score(body.risk_level, evidence)
+        )
         try:
-            answer = agent.reply(evidence, Verdict(body.risk_level, body.explanation), history)
+            answer = agent.reply(evidence, verdict, history)
         except AgentError as exc:
             log.warning("Sohbet yanıtı alınamadı: %s", exc)
             raise HTTPException(502, _CHAT_FAILED) from exc

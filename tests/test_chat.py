@@ -42,7 +42,7 @@ def _agent() -> tuple[ChatAgent, _Messages]:
 
 def test_reply_sends_evidence_as_untrusted_data() -> None:
     agent, api = _agent()
-    verdict = Verdict(RiskLevel.HIGH_RISK, "Yedekleri siliyor.")
+    verdict = Verdict(RiskLevel.HIGH_RISK, "Yedekleri siliyor.", score=93)
     answer = agent.reply(make_evidence(), verdict, [ChatTurn("user", "Ne yapmalıyım?")])
 
     assert answer == "Dosyayı açmayın."
@@ -51,6 +51,7 @@ def test_reply_sends_evidence_as_untrusted_data() -> None:
     first, _, last = api.kwargs["messages"]
     assert "<untrusted_evidence>" in first["content"]
     assert "yuksek_risk" in first["content"]
+    assert "93/100" in first["content"]
     assert last == {"role": "user", "content": "Ne yapmalıyım?"}
 
 
