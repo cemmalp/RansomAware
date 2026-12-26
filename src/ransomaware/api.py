@@ -4,6 +4,7 @@ Uç noktalar:
 * ``GET  /v1/health``             : sunucu ve model durumu
 * ``POST /v1/analyze``            : dosya yükle (multipart ``file``) ve analiz et
 * ``GET  /v1/hashes/{sha256}``    : yalnızca özet değeriyle, daha önce incelenmiş dosyanın sonucu
+* ``POST /v1/chat``               : taranmış bir dosya hakkında sohbet asistanına soru sor
 
 Güvenlik ilkeleri:
 * Yüklenen dosya **çalıştırılmaz**; karantinaya uzantısız ve salt okunur yazılır, analiz
@@ -17,6 +18,9 @@ Güvenlik ilkeleri:
   ayrıntılı taramayı başlatamaz. Uygulama tarayıcı olmadığı için bu başlığı göndermez.
 * Yalnızca yerel dinlenirken ``Host`` başlığı da denetlenir (DNS rebinding'e karşı).
 * Otomatik API belge sayfaları (``/docs``, ``/openapi.json``) kapalıdır.
+* Sohbet için yalnızca son taranan dosyaların **kanıtı** (JSON) saklanır, dosyanın kendisi
+  değil. Asistanın aracı yoktur; kararı değiştiremez, yalnızca açıklar. Konuşma ve soru
+  uzunluğu sınırlıdır (ücretli API).
 """
 
 from __future__ import annotations
@@ -31,11 +35,20 @@ from typing import Annotated
 import anthropic
 from fastapi import Depends, FastAPI, File, Header, HTTPException, Path, Query, Request, UploadFile
 from fastapi.responses import JSONResponse, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+from ransomaware.agents.chat import ChatAgent, ChatTurn, Role, Verdict
+from ransomaware.agents.llm import AgentError, LLMConfig, build_client
 from ransomaware.config import Settings
 from ransomaware.details import technical_details
-from ransomaware.domain import AnalysisMode, AnalysisResult, FindingSource, RiskLevel, Severity
+from ransomaware.domain import (
+    AnalysisMode,
+    AnalysisResult,
+    Evidence,
+    FindingSource,
+    RiskLevel,
+    Severity,
+)
 from ransomaware.ingest import SampleResolver, SourceError
 from ransomaware.log import get_logger
 from ransomaware.ml.dataset import EvidenceStore
@@ -56,6 +69,12 @@ LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "[::1]"})
 
 PipelineFactory = Callable[[bool], AnalysisPipeline]
 """``with_agents`` alır, hazır bir analiz hattı döndürür."""
+
+ChatFactory = Callable[[], ChatAgent]
+_CHAT_FAILED = "Asistan şu an yanıt veremedi. Biraz sonra tekrar deneyin."
+_CHAT_OFF = "Sohbet asistanı sunucuda açık değil (Claude API anahtarı ayarlı değil)."
+# Kullanıcıya gösterilen açıklamanın ve asistan yanıtlarının en fazla uzunluğu
+_MAX_SHOWN_TEXT = 8_000
 
 
 # --------------------------------------------------------------------------- yanıt şemaları
@@ -117,6 +136,23 @@ class AnalysisOut(BaseModel):
         )
 
 
+class ChatMessageIn(BaseModel):
+    role: Role
+    content: str = Field(min_length=1, max_length=_MAX_SHOWN_TEXT)
+
+
+class ChatIn(BaseModel):
+    sha256: str = Field(pattern=_SHA256)
+    risk_level: RiskLevel
+    explanation: str = Field(max_length=_MAX_SHOWN_TEXT)
+    messages: list[ChatMessageIn] = Field(min_length=1, max_length=60)
+
+
+class ChatOut(BaseModel):
+    answer: str
+    remaining_questions: int
+
+
 class HealthOut(BaseModel):
     status: str
     api_version: str
@@ -140,6 +176,7 @@ def create_app(
     pipeline_factory: PipelineFactory | None = None,
     *,
     local_only: bool = True,
+    chat_factory: ChatFactory | None = None,
 ) -> FastAPI:
     """``local_only=False`` yalnızca yerel ağa açılırken (API anahtarıyla) kullanılır."""
     factory = pipeline_factory or (
@@ -147,6 +184,38 @@ def create_app(
     )
     pipelines: dict[bool, AnalysisPipeline] = {}
     evidence_store = EvidenceStore(settings.evidence_dir)
+    recent_store = EvidenceStore(settings.recent_evidence_dir)
+    chat_agents: list[ChatAgent] = []
+
+    def default_chat() -> ChatAgent:
+        cfg = LLMConfig(
+            model=settings.chat_model,
+            effort=settings.chat_effort,
+            max_tokens=settings.chat_max_tokens,
+            use_fallbacks=settings.use_refusal_fallbacks,
+        )
+        return ChatAgent(build_client(), cfg)
+
+    def chat_agent() -> ChatAgent:
+        if not chat_agents:
+            try:
+                chat_agents.append((chat_factory or default_chat)())
+            except anthropic.AnthropicError as exc:
+                log.warning("Sohbet asistanı kurulamadı: %s", exc)
+                raise HTTPException(503, _CHAT_OFF) from exc
+        return chat_agents[0]
+
+    def remember(evidence: Evidence) -> None:
+        """Sohbet için kanıtı saklar; saklanamaması analiz sonucunu bozmaz."""
+        try:
+            recent_store.put(evidence)
+            files = sorted(
+                settings.recent_evidence_dir.glob("*.json"), key=lambda f: f.stat().st_mtime
+            )
+            for old in files[: max(0, len(files) - settings.recent_evidence_limit)]:
+                old.unlink(missing_ok=True)
+        except OSError as exc:
+            log.warning("Sohbet kanıtı saklanamadı: %s", type(exc).__name__)
 
     def pipeline_for(mode: AnalysisMode) -> tuple[AnalysisPipeline, AnalysisMode, list[str]]:
         """Ajanlar kullanılamıyorsa ayrıntılı tarama model ve teknik incelemeyle sürer."""
@@ -225,6 +294,7 @@ def create_app(
             except SourceError as exc:
                 raise HTTPException(413, str(exc)) from exc
             result = pipeline.decide(pipeline.collect_evidence_for(sample), effective)
+        remember(result.evidence)
         return respond(result, mode, notes)
 
     @app.get("/v1/hashes/{sha256}")
@@ -239,5 +309,34 @@ def create_app(
         pipeline, effective, notes = pipeline_for(mode)
         result = pipeline.decide(pipeline.with_prediction(evidence), effective)
         return respond(result, mode, notes)
+
+    @app.post("/v1/chat")
+    def chat(body: ChatIn) -> ChatOut:
+        if body.messages[-1].role != "user":
+            raise HTTPException(422, "Son mesaj kullanıcıdan gelmeli.")
+        asked = sum(m.role == "user" for m in body.messages)
+        if asked > settings.chat_max_user_messages:
+            raise HTTPException(
+                429, f"Bu dosya için en fazla {settings.chat_max_user_messages} soru sorulabilir."
+            )
+        if any(
+            m.role == "user" and len(m.content) > settings.chat_max_message_chars
+            for m in body.messages
+        ):
+            raise HTTPException(
+                422, f"Soru en fazla {settings.chat_max_message_chars} karakter olabilir."
+            )
+        sha = body.sha256.lower()
+        evidence = recent_store.get(sha) or evidence_store.get(sha)
+        if evidence is None:
+            raise HTTPException(404, "Bu dosyanın kaydı yok; sormak için dosyayı yeniden tarayın.")
+        agent = chat_agent()
+        history = [ChatTurn(m.role, m.content) for m in body.messages]
+        try:
+            answer = agent.reply(evidence, Verdict(body.risk_level, body.explanation), history)
+        except AgentError as exc:
+            log.warning("Sohbet yanıtı alınamadı: %s", exc)
+            raise HTTPException(502, _CHAT_FAILED) from exc
+        return ChatOut(answer=answer, remaining_questions=settings.chat_max_user_messages - asked)
 
     return app

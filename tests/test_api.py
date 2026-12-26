@@ -163,3 +163,111 @@ def test_api_docs_are_closed(settings: Settings) -> None:
     client = _client(settings)
     assert client.get("/docs").status_code == 404
     assert client.get("/openapi.json").status_code == 404
+
+
+# --------------------------------------------------------------------------- sohbet
+
+
+class _FakeChat:
+    """Claude API'ye gitmeyen sahte asistan; aldığı girdiyi saklar."""
+
+    def __init__(self, fail: bool = False) -> None:
+        self.calls: list[tuple[object, object, list[object]]] = []
+        self.fail = fail
+
+    def reply(self, evidence, verdict, history):  # type: ignore[no-untyped-def]
+        from ransomaware.agents.llm import AgentError
+
+        if self.fail:
+            raise AgentError("sahte hata")
+        self.calls.append((evidence, verdict, history))
+        return "Bu dosyada yedekleri silen komutlar var."
+
+
+def _chat_client(settings: Settings, agent: _FakeChat | None = None, *, off: bool = False):  # type: ignore[no-untyped-def]
+    def chat_factory():  # type: ignore[no-untyped-def]
+        if off:
+            raise anthropic.AnthropicError("API anahtarı yok")
+        return agent
+
+    def factory(with_agents: bool) -> AnalysisPipeline:
+        return AnalysisPipeline(
+            settings,
+            resolver=SampleResolver(settings.quarantine_dir, max_bytes=settings.max_file_bytes),
+            analyzer=StaticAnalyzer(),
+            reports=LocalReportStore(settings.reports_dir),
+        )
+
+    app = create_app(settings, factory, chat_factory=chat_factory)
+    return TestClient(app, base_url=LOCAL)
+
+
+def _ask(client: TestClient, sha: str, *questions: str):  # type: ignore[no-untyped-def]
+    messages = []
+    for i, q in enumerate(questions):
+        if i:
+            messages.append({"role": "assistant", "content": "önceki yanıt"})
+        messages.append({"role": "user", "content": q})
+    body = {"sha256": sha, "risk_level": "supheli", "explanation": "x", "messages": messages}
+    return client.post("/v1/chat", json=body)
+
+
+def test_chat_answers_about_a_scanned_file(settings: Settings) -> None:
+    agent = _FakeChat()
+    client = _chat_client(settings, agent)
+    sha = _upload(client).json()["sha256"]
+    assert (settings.recent_evidence_dir / f"{sha}.json").is_file()  # yalnızca kanıt JSON'u
+
+    r = _ask(client, sha, "Bu dosya neden şüpheli?")
+    assert r.status_code == 200
+    assert r.json() == {
+        "answer": "Bu dosyada yedekleri silen komutlar var.",
+        "remaining_questions": settings.chat_max_user_messages - 1,
+    }
+    evidence, verdict, history = agent.calls[0]
+    assert evidence.sample.sha256 == sha  # type: ignore[attr-defined]
+    assert verdict.risk_level.value == "supheli"  # type: ignore[attr-defined]
+    assert history[-1].content == "Bu dosya neden şüpheli?"  # type: ignore[attr-defined]
+
+
+def test_chat_unknown_file_is_404(settings: Settings) -> None:
+    assert _ask(_chat_client(settings, _FakeChat()), "a" * 64, "Neden?").status_code == 404
+
+
+def test_chat_limits_questions_and_length(settings: Settings) -> None:
+    small = settings.model_copy(update={"chat_max_user_messages": 2, "chat_max_message_chars": 10})
+    client = _chat_client(small, _FakeChat())
+    sha = _upload(client).json()["sha256"]
+    assert _ask(client, sha, "1", "2", "3").status_code == 429
+    assert _ask(client, sha, "çok uzun bir soru").status_code == 422
+
+
+def test_chat_last_message_must_be_user(settings: Settings) -> None:
+    client = _chat_client(settings, _FakeChat())
+    sha = _upload(client).json()["sha256"]
+    body = {
+        "sha256": sha,
+        "risk_level": "supheli",
+        "explanation": "x",
+        "messages": [{"role": "assistant", "content": "merhaba"}],
+    }
+    assert client.post("/v1/chat", json=body).status_code == 422
+
+
+def test_chat_without_credentials_or_on_failure(settings: Settings) -> None:
+    client = _chat_client(settings, off=True)
+    sha = _upload(client).json()["sha256"]
+    r = _ask(client, sha, "Neden?")
+    assert r.status_code == 503
+    assert "Sohbet asistanı" in r.json()["detail"]
+
+    failing = _chat_client(settings, _FakeChat(fail=True))
+    assert _ask(failing, sha, "Neden?").status_code == 502
+
+
+def test_recent_evidence_is_pruned(settings: Settings) -> None:
+    small = settings.model_copy(update={"recent_evidence_limit": 2})
+    client = _chat_client(small, _FakeChat())
+    for i in range(4):
+        _upload(client, PAYLOAD + bytes([i]))
+    assert len(list(small.recent_evidence_dir.glob("*.json"))) == 2

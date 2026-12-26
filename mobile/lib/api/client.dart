@@ -35,6 +35,8 @@ class RansomAwareApi {
   /// Ajanlı analiz birkaç dakika sürebilir.
   static const _analyzeTimeout = Duration(minutes: 6);
 
+  static const _chatTimeout = Duration(minutes: 2);
+
   Map<String, String> get _headers => {
     if (_apiKey != null) 'X-API-Key': _apiKey,
   };
@@ -70,6 +72,30 @@ class RansomAwareApi {
     );
     _check(resp);
     return AnalysisResult.fromJson(_decode(resp));
+  }
+
+  /// Taranmış dosya hakkında asistana soru sorar. Dosya yeniden gönderilmez; sunucu
+  /// yalnızca sakladığı kanıtı kullanır.
+  Future<ChatReply> chat({
+    required AnalysisResult result,
+    required List<ChatMessage> messages,
+  }) async {
+    final body = jsonEncode({
+      'sha256': result.sha256,
+      'risk_level': result.riskLevel.wire,
+      'explanation': result.explanation,
+      'messages': [for (final m in messages) m.toJson()],
+    });
+    final resp = await _send(
+      () => _client.post(
+        _uri('/v1/chat'),
+        headers: {..._headers, 'Content-Type': 'application/json'},
+        body: body,
+      ),
+      _chatTimeout,
+    );
+    _check(resp);
+    return ChatReply.fromJson(_decode(resp));
   }
 
   void close() => _client.close();

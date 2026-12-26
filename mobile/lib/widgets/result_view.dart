@@ -36,9 +36,12 @@ class RiskStyle {
 }
 
 class ResultView extends StatelessWidget {
-  const ResultView({super.key, required this.result});
+  const ResultView({super.key, required this.result, this.onAsk});
 
   final AnalysisResult result;
+
+  /// Verilirse "Bu dosyayı sor" düğmesi gösterilir (sohbet asistanı).
+  final VoidCallback? onAsk;
 
   @override
   Widget build(BuildContext context) {
@@ -84,6 +87,14 @@ class ResultView extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         Text(style.advice, style: theme.textTheme.titleSmall),
+        if (onAsk != null) ...[
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: onAsk,
+            icon: const Icon(Icons.chat_bubble_outline),
+            label: const Text('Bu dosyayı sor'),
+          ),
+        ],
         const SizedBox(height: 16),
         Text('Açıklama', style: theme.textTheme.titleMedium),
         const SizedBox(height: 4),

@@ -45,6 +45,15 @@ class Settings(BaseSettings):
     max_worker_tool_turns: int = Field(default=8, ge=1)
     max_supervision_rounds: int = Field(default=2, ge=1)
     use_refusal_fallbacks: bool = True
+    # Sohbet: kısa, ucuz yanıtlar; konuşma ve soru uzunluğu sınırlı
+    chat_model: str = "claude-opus-5-5"
+    chat_effort: Effort = "low"
+    chat_max_tokens: int = Field(default=4_000, gt=0)
+    chat_max_user_messages: int = Field(default=10, ge=1)
+    chat_max_message_chars: int = Field(default=600, gt=0)
+    # Sohbet için son taranan dosyaların kanıtı (örnek değil, yalnızca JSON); kullanıcıya özel
+    recent_evidence_dir: Path = Path.home() / ".ransomaware" / "recent"
+    recent_evidence_limit: int = Field(default=200, ge=1)
 
     # --- Dış veri kaynakları -------------------------------------------------
     malwarebazaar_auth_key: SecretStr | None = Field(

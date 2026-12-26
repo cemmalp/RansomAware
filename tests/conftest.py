@@ -27,6 +27,8 @@ def settings(tmp_path: Path) -> Settings:
         reports_dir=tmp_path / "reports",
         evidence_dir=tmp_path / "evidence",
         quarantine_dir=tmp_path / "quarantine",
+        recent_evidence_dir=tmp_path / "recent",
+        canary_manifest=tmp_path / "canaries.json",
         model_path=tmp_path / "model.joblib",
         max_file_bytes=10 * 1024 * 1024,
     )

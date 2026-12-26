@@ -158,3 +158,30 @@ class AnalysisResult {
   final double durationS;
   final DateTime? analyzedAt;
 }
+
+/// Sohbet mesajı (sunucudaki `ransomaware.api.ChatMessageIn`).
+class ChatMessage {
+  const ChatMessage.user(this.content) : fromUser = true;
+  const ChatMessage.assistant(this.content) : fromUser = false;
+
+  final bool fromUser;
+  final String content;
+
+  Map<String, dynamic> toJson() => {
+    'role': fromUser ? 'user' : 'assistant',
+    'content': content,
+  };
+}
+
+/// Asistanın yanıtı ve bu dosya için kalan soru hakkı.
+class ChatReply {
+  const ChatReply({required this.answer, required this.remainingQuestions});
+
+  factory ChatReply.fromJson(Map<String, dynamic> json) => ChatReply(
+    answer: json['answer'] as String? ?? '',
+    remainingQuestions: json['remaining_questions'] as int? ?? 0,
+  );
+
+  final String answer;
+  final int remainingQuestions;
+}

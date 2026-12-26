@@ -10,6 +10,7 @@ import '../share.dart';
 import '../widgets/result_view.dart';
 import '../widgets/settings_dialog.dart';
 import '../widgets/turtle_progress.dart';
+import 'chat_screen.dart';
 import 'folder_screen.dart';
 import 'history_screen.dart';
 
@@ -201,6 +202,20 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  void _openChat() {
+    final result = _result;
+    final settings = _settings;
+    if (result == null || settings == null || settings.uri == null) return;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ChatScreen(
+          result: result,
+          createApi: () => widget.buildApi(settings),
+        ),
+      ),
+    );
+  }
+
   /// Geçmişe yazılamaması, alınmış analiz sonucunu hataya çevirmez.
   Future<void> _remember(AnalysisResult result) async {
     try {
@@ -348,7 +363,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ],
             if (_result != null) ...[
               const SizedBox(height: 16),
-              ResultView(result: _result!),
+              ResultView(result: _result!, onAsk: _openChat),
             ],
           ],
         ),
