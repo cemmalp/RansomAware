@@ -76,7 +76,7 @@ def _random_forest(seed: int, _y: np.ndarray) -> Any:
 
 
 def _xgboost(seed: int, y: np.ndarray) -> Any:
-    from xgboost import XGBClassifier
+    from xgboost.sklearn import XGBClassifier
 
     pos = max(1, int(y.sum()))
     neg = max(1, int(len(y) - y.sum()))

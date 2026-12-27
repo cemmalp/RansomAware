@@ -95,6 +95,8 @@ _FOLDERID_DESKTOP = "{B4BFCC3A-DB2C-424C-B029-7FE99A87C641}"
 
 
 def _known_folder(guid: str) -> Path | None:
+    if sys.platform != "win32":  # mypy de Linux'ta (CI) aşağıdaki Windows çağrılarını atlar
+        return None
     import ctypes
     import uuid
     from ctypes import wintypes

@@ -159,7 +159,8 @@ def create_message(
     )
 
     if response.stop_reason == "refusal":
-        category = response.stop_details.category if response.stop_details else None
+        # Kütüphanenin yeni sürümlerinde bu alan her durum için ayrı türdedir
+        category = getattr(response.stop_details, "category", None)
         raise AgentRefusalError(f"Model isteği reddetti (kategori: {category}).")
     if response.stop_reason in ("max_tokens", "model_context_window_exceeded"):
         raise AgentOutputError(f"Yanıt yarıda kesildi ({response.stop_reason}).")
