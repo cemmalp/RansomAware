@@ -10,7 +10,6 @@
 from __future__ import annotations
 
 import os
-import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
@@ -78,11 +77,6 @@ class DownloadWatcher:
             if result is not None:
                 results.append((path, result))
         return results
-
-    def run(self, interval_s: float, *, stop: Callable[[], bool] = lambda: False) -> None:
-        while not stop():
-            self.poll()
-            time.sleep(interval_s)
 
     # ------------------------------------------------------------------ yardımcılar
 

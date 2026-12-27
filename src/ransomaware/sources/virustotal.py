@@ -41,7 +41,7 @@ from ransomaware.sources.http import (
 
 log = get_logger(__name__)
 
-DEFAULT_BASE_URL = "https://www.virustotal.com/api/v3/"
+BASE_URL = "https://www.virustotal.com/api/v3/"
 # Ücretsiz API: dakikada 4 istek → istekler arası güvenli bekleme.
 PUBLIC_API_DELAY_S = 15.5
 
@@ -55,25 +55,23 @@ class VirusTotalClient:
         self,
         api_key: str,
         *,
-        base_url: str = DEFAULT_BASE_URL,
         transport: Transport = urlopen_transport,
         timeout_s: float = 30.0,
     ) -> None:
         if not api_key:
             raise ValueError("VirusTotal API anahtarı gerekli (VIRUSTOTAL_API_KEY).")
         self._key = api_key
-        self._base = base_url.rstrip("/") + "/"
         self._transport = transport
         self._timeout = timeout_s
 
     def behaviour_summary(self, sha256: str) -> dict[str, Any] | None:
         """Davranış özetini döndürür; VirusTotal'da rapor yoksa ``None``."""
-        url = f"{self._base}files/{quote(sha256)}/behaviour_summary"
+        url = f"{BASE_URL}files/{quote(sha256)}/behaviour_summary"
         req = build_request(url, headers={"x-apikey": self._key})
         try:
             body = self._transport(req, self._timeout)
         except SourceAPIError as exc:
-            if str(exc).startswith("HTTP 404"):
+            if exc.status == 404:
                 return None
             raise
         payload = parse_json(body, "VirusTotal behaviour_summary")

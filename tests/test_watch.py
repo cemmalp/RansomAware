@@ -12,8 +12,9 @@ import pytest
 from ransomaware.config import Settings
 from ransomaware.domain import AnalysisMode, AnalysisResult, RiskLevel
 from ransomaware.ingest import SourceError
-from ransomaware.notify import TOAST_SCRIPT, WindowsToastNotifier, clean_text
+from ransomaware.notify import TOAST_SCRIPT, WindowsToastNotifier
 from ransomaware.pipeline import AnalysisPipeline
+from ransomaware.text import clean_text
 from ransomaware.watch import DownloadWatcher
 from tests.conftest import make_evidence
 

@@ -9,8 +9,9 @@ import pytest
 
 from ransomaware.agents.llm import METER, UsageMeter
 from ransomaware.domain import AnalysisMode, AnalysisResult, Evidence, RiskLevel
+from ransomaware.evidence_store import EvidenceStore
 from ransomaware.experiment import run_experiment, select_sample, summarize
-from ransomaware.ml.dataset import DatasetRecord, EvidenceStore
+from ransomaware.ml.dataset import DatasetRecord
 from tests.conftest import make_evidence
 
 

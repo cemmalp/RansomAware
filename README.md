@@ -55,13 +55,15 @@ Kullanıcı (dosya yolu / URL)
 | `sources/` | MalwareBazaar, Triage ve VirusTotal istemcileri |
 | `features/` | Sabit sıralı özellik vektörü |
 | `ml/` | Veri seti, sızıntısız bölme, eğitim, ölçütler, çıkarım |
-| `agents/` | Worker ve Supervisor (Claude API) |
-| `decision.py`, `explanations.py` | Deterministik karar kuralları ve kullanıcıya gösterilen açıklamalar |
+| `agents/` | Worker, Supervisor ve sohbet asistanı (Claude API) |
+| `decision.py`, `explanations.py` | Deterministik karar kuralları, şüphe puanı ve kullanıcıya gösterilen açıklamalar |
+| `evidence_store.py` | Kanıtın JSON olarak saklanması |
 | `pipeline.py` | Uçtan uca analiz hattı (`model` / `single` / `dual`) |
 | `experiment.py` | Tek ajan / iki ajan karşılaştırması |
 | `watch.py`, `notify.py` | İndirilenler klasörünü izleme ve Windows bildirimleri |
-| `api.py`, `details.py` | Uygulamanın kullandığı HTTP API ve teknik ayrıntılar |
-| `cli.py`, `cli_sources.py` | Komut satırı |
+| `canary.py` | Tuzak dosyalar: şifreleme başlarsa uyarı |
+| `api/`, `details.py` | Uygulamanın kullandığı HTTP API (analiz, sohbet, güvenlik) ve teknik ayrıntılar |
+| `cli.py`, `cli_ml.py`, `cli_sources.py`, `cli_canary.py` | Komut satırı |
 | `mobile/` (kök dizinde) | Flutter uygulaması |
 
 ## Kurulum
@@ -133,7 +135,7 @@ cd mobile; flutter run -d windows
 - URL ile analizde dosya kullanıcının makinesine değil karantina dizinine, uzantısız ve
   salt okunur olarak indirilir. URL analizi izole analiz ortamında çalıştırılmalıdır.
 - Windows programı olmayan dosyalar modele verilmez; `static/formats.py` kurallarıyla
-  incelenir (makro, PDF kodu, gizlenmiş program, tehlikeli komut). İçeriği eksiksiz
+  incelenir (belgeler `static/documents.py`, komutlar `static/scripts.py`; makro, PDF kodu, gizlenmiş program, tehlikeli komut). İçeriği eksiksiz
   denetlenen resim, metin ve belgeler "Güvenli" olabilir. Komut dosyalarına yalnızca her satırı
   zararsız olduğu bilinen basit dosyalarsa "Güvenli" denir.
 - ZIP arşivlerinin içindeki dosyalar bellekte tek tek incelenir ve en riskli sonuç gösterilir;

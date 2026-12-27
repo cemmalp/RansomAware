@@ -1,4 +1,4 @@
-/// RansomAware API yanıt modelleri (sunucudaki `ransomaware.api.AnalysisOut`).
+/// RansomAware API yanıt modelleri (sunucudaki `ransomaware.api.schemas.AnalysisOut`).
 library;
 
 enum RiskLevel {
@@ -165,7 +165,7 @@ class AnalysisResult {
   final DateTime? analyzedAt;
 }
 
-/// Sohbet mesajı (sunucudaki `ransomaware.api.ChatMessageIn`).
+/// Sohbet mesajı (sunucudaki `ransomaware.api.schemas.ChatMessageIn`).
 class ChatMessage {
   const ChatMessage.user(this.content) : fromUser = true;
   const ChatMessage.assistant(this.content) : fromUser = false;

@@ -46,13 +46,12 @@ class RansomAwareApi {
     queryParameters: query,
   );
 
-  Future<bool> health() async {
+  Future<void> health() async {
     final resp = await _send(
       () => _client.get(_uri('/v1/health'), headers: _headers),
       _healthTimeout,
     );
     _check(resp);
-    return true;
   }
 
   Future<AnalysisResult> analyzeFile(

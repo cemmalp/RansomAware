@@ -25,14 +25,6 @@ class ModelPredictor:
     def load(cls, path: Path) -> ModelPredictor:
         return cls(ModelBundle.load(path))
 
-    @property
-    def threshold(self) -> float:
-        return self._bundle.threshold
-
-    @property
-    def can_explain(self) -> bool:
-        return self._explainer is not None
-
     def predict(self, features: dict[str, float], *, explain: bool = True) -> ModelPrediction:
         """Olasılığı hesaplar; ``explain`` ise en etkili özelliklerin SHAP katkısını ekler."""
         names = tuple(self._bundle.feature_names)

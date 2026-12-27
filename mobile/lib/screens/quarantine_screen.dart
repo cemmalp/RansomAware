@@ -2,7 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../format.dart';
 import '../quarantine.dart';
-import '../widgets/result_view.dart';
+import '../widgets/confirm_dialog.dart';
+import '../widgets/risk_style.dart';
 
 Future<void> openQuarantine(BuildContext context, QuarantineStore store) =>
     Navigator.push(
@@ -40,32 +41,14 @@ class _QuarantineScreenState extends State<QuarantineScreen> {
     }
   }
 
-  Future<bool> _confirm(String title, String body, String action) async =>
-      await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: Text(title),
-          content: Text(body),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Vazgeç'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: Text(action),
-            ),
-          ],
-        ),
-      ) ??
-      false;
-
   Future<void> _restore(QuarantineItem item) async {
-    final ok = await _confirm(
-      'Dosya geri yüklensin mi?',
-      '${item.fileName} "${item.level.label}" olarak değerlendirildi. Geri yüklenirse '
+    final ok = await confirm(
+      context,
+      title: 'Dosya geri yüklensin mi?',
+      body:
+          '${item.fileName} "${item.level.label}" olarak değerlendirildi. Geri yüklenirse '
           'yeniden açılabilir hale gelir. Yalnızca güvenli olduğundan eminseniz devam edin.',
-      'Geri yükle',
+      action: 'Geri yükle',
     );
     if (ok) {
       await _act(
@@ -75,10 +58,11 @@ class _QuarantineScreenState extends State<QuarantineScreen> {
   }
 
   Future<void> _delete(QuarantineItem item) async {
-    final ok = await _confirm(
-      'Kalıcı olarak silinsin mi?',
-      '${item.fileName} karantinadan silinir. Bu işlem geri alınamaz.',
-      'Kalıcı sil',
+    final ok = await confirm(
+      context,
+      title: 'Kalıcı olarak silinsin mi?',
+      body: '${item.fileName} karantinadan silinir. Bu işlem geri alınamaz.',
+      action: 'Kalıcı sil',
     );
     if (ok) {
       await _act(() async {

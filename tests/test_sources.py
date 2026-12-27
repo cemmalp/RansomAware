@@ -38,7 +38,7 @@ class FakeTransport:
         for fragment, body in self.routes.items():
             if fragment in req.full_url:
                 return body
-        raise SourceAPIError(f"HTTP 404: {req.full_url}")
+        raise SourceAPIError(f"HTTP 404: {req.full_url}", status=404)
 
 
 def _mb(payload: dict[str, Any]) -> FakeTransport:
@@ -280,7 +280,7 @@ def test_verify_labels_cli_apply(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
         item = {"sha256_hash": sha, "vendor_intel": vi}
         return json.dumps({"query_status": "ok", "data": [item]}).encode()
 
-    monkeypatch.setattr(cli_sources, "_s", lambda: settings)
+    monkeypatch.setattr(cli_sources, "get_settings", lambda: settings)
     monkeypatch.setattr(
         "ransomaware.sources.MalwareBazaarClient",
         lambda key, **_: MalwareBazaarClient(key, transport=route),
@@ -347,7 +347,7 @@ def test_vt_behaviour_summary_request_and_404() -> None:
 
 def test_vt_other_errors_propagate() -> None:
     def quota(req: urllib.request.Request, timeout: float) -> bytes:
-        raise SourceAPIError("HTTP 429: quota")
+        raise SourceAPIError("HTTP 429: quota", status=429)
 
     with pytest.raises(SourceAPIError, match="429"):
         VirusTotalClient("k", transport=quota).behaviour_summary(SHA_A)
@@ -420,7 +420,7 @@ def test_fetch_reports_virustotal_cli(tmp_path: Path, monkeypatch: pytest.Monkey
         raw_reports_dir=tmp_path / "raw",
     )
     transport = _vt()
-    monkeypatch.setattr(cli_sources, "_s", lambda: settings)
+    monkeypatch.setattr(cli_sources, "get_settings", lambda: settings)
     monkeypatch.setattr(
         "ransomaware.sources.VirusTotalClient",
         lambda key, **_: VirusTotalClient(key, transport=transport),
@@ -462,12 +462,12 @@ def test_fetch_reports_stops_on_quota(tmp_path: Path, monkeypatch: pytest.Monkey
 
     def quota(req: urllib.request.Request, timeout: float) -> bytes:
         calls.append(req.full_url)
-        raise SourceAPIError("HTTP 429: quota")
+        raise SourceAPIError("HTTP 429: quota", status=429)
 
     settings = Settings(
         VIRUSTOTAL_API_KEY="k", reports_dir=tmp_path / "r", raw_reports_dir=tmp_path / "raw"
     )
-    monkeypatch.setattr(cli_sources, "_s", lambda: settings)
+    monkeypatch.setattr(cli_sources, "get_settings", lambda: settings)
     monkeypatch.setattr(
         "ransomaware.sources.VirusTotalClient",
         lambda key, **_: VirusTotalClient(key, transport=quota),

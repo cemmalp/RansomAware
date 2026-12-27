@@ -178,10 +178,6 @@ class ModelPrediction(_Frozen):
     # Etkisi en büyük özellikler, büyükten küçüğe. Açıklanamayan modelde boş.
     contributions: list[FeatureContribution] = Field(default_factory=list)
 
-    @property
-    def label(self) -> int:
-        return int(self.probability >= self.threshold)
-
 
 class ArchiveReport(_Frozen):
     """Arşivdeki dosyaların toplu sonucu. ``complete``: hepsi incelenebildi."""

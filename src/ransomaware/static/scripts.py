@@ -1,4 +1,4 @@
-"""Açıkça zararsız komut dosyalarını tanıma.
+"""Komut dosyaları: riskli komutları bulma ve açıkça zararsız olanları tanıma.
 
 Tehlikeli komut aramak yetmez; saldırgan komutu gizleyebilir. Bu yüzden burada tersi yapılır:
 yalnızca **her satırı** kısa bir izin listesine uyan dosya zararsız sayılır. Tanınmayan tek bir
@@ -9,6 +9,70 @@ from __future__ import annotations
 
 import ast
 import re
+
+from ransomaware.domain import Finding, Severity
+from ransomaware.static.common import make_finding
+
+# Metnin kurallarla taranan kısmı; bundan uzun dosyalar eksiksiz incelenmiş sayılmaz
+MAX_SCRIPT_CHARS = 2_000_000
+
+_SCRIPT_RULES: tuple[tuple[str, Severity, str, re.Pattern[str]], ...] = (
+    (
+        "encoded_command",
+        Severity.MEDIUM,
+        "Komutlar okunmasın diye gizlenmiş",
+        re.compile(r"-e(?:nc|ncodedcommand)?\s+[a-z0-9+/=]{40,}|frombase64string", re.I),
+    ),
+    (
+        "security_tampering",
+        Severity.HIGH,
+        "Windows güvenlik korumasını kapatmaya çalışıyor",
+        re.compile(
+            r"set-mppreference[^\n]*(?:-disable|-exclusion)|disableantispyware"
+            r"|advfirewall[^\n]*state\s+off",
+            re.I,
+        ),
+    ),
+    (
+        "destructive_command",
+        Severity.HIGH,
+        "Dosyaları topluca silen komut içeriyor",
+        re.compile(
+            r"\b(?:del|erase|rd|rmdir)\b[^\n]*/s[^\n]*(?:[a-z]:\\|%systemdrive%|%userprofile%)"
+            r"|\bformat\s+[a-z]:|\bcipher\s+/w",
+            re.I,
+        ),
+    ),
+)
+
+
+_DOWNLOAD = re.compile(
+    r"downloadstring|downloadfile|invoke-webrequest|\biwr\b|\bcurl\b|\bwget\b|bitsadmin"
+    r"|certutil[^\n]*urlcache",
+    re.I,
+)
+_EXECUTE = re.compile(
+    r"\biex\b|invoke-expression|start-process|\bstart\s|wscript\.shell|\|\s*(?:ba)?sh\b", re.I
+)
+
+
+def command_findings(text: str) -> list[Finding]:
+    text = text[:MAX_SCRIPT_CHARS]
+    findings = [
+        make_finding(key, severity, description)
+        for key, severity, description, pattern in _SCRIPT_RULES
+        if pattern.search(text)
+    ]
+    if _DOWNLOAD.search(text) and _EXECUTE.search(text):
+        findings.append(
+            make_finding(
+                "download_execute", Severity.HIGH, "İnternetten dosya indirip çalıştırıyor"
+            )
+        )
+    return findings
+
+
+# --------------------------------------------------------------------------- zararsız dosyalar
 
 _MAX_BYTES = 200_000
 

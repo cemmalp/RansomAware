@@ -19,7 +19,11 @@ Transport = Callable[[urllib.request.Request, float], bytes]
 
 
 class SourceAPIError(RuntimeError):
-    """Dış servis hatası (HTTP, ağ veya API durum kodu)."""
+    """Dış servis hatası. ``status``: HTTP hatasıysa durum kodu."""
+
+    def __init__(self, message: str, *, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
 
 
 def urlopen_transport(request: urllib.request.Request, timeout: float) -> bytes:
@@ -30,7 +34,7 @@ def urlopen_transport(request: urllib.request.Request, timeout: float) -> bytes:
             body: bytes = resp.read()
             return body
     except urllib.error.HTTPError as exc:
-        raise SourceAPIError(f"HTTP {exc.code}: {request.full_url}") from exc
+        raise SourceAPIError(f"HTTP {exc.code}: {request.full_url}", status=exc.code) from exc
     except urllib.error.URLError as exc:
         raise SourceAPIError(f"Ağ hatası: {exc.reason}") from exc
     except (TimeoutError, OSError, http.client.HTTPException) as exc:

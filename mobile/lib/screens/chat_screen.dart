@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../api/client.dart';
 import '../api/models.dart';
-import '../widgets/result_view.dart';
+import '../widgets/risk_style.dart';
 
 /// Taranmış bir dosya hakkında asistanla sohbet.
 ///

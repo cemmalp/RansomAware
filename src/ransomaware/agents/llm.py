@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import json
 import threading
 from dataclasses import dataclass
 from typing import Any, TypeVar
@@ -173,8 +174,6 @@ def final_text(response: BetaMessage) -> str:
 
 
 def parse_output(response: BetaMessage, model: type[T], **overrides: Any) -> T:
-    import json
-
     try:
         data = json.loads(final_text(response))
         if not isinstance(data, dict):

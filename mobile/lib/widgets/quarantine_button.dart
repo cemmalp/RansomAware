@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../api/models.dart';
 import '../quarantine.dart';
 import '../screens/quarantine_screen.dart';
+import 'confirm_dialog.dart';
 
 /// Karantina yalnızca riskli sonuçlarda önerilir.
 bool canQuarantine(RiskLevel level) =>
@@ -35,28 +36,16 @@ class _QuarantineButtonState extends State<QuarantineButton> {
   String? _error;
 
   Future<void> _run() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Karantinaya alınsın mı?'),
-        content: Text(
+    final confirmed = await confirm(
+      context,
+      title: 'Karantinaya alınsın mı?',
+      body:
           '${widget.path}\n\n'
           'Dosya bu konumdan kaldırılır ve açılamayacak şekilde saklanır. '
           'İsterseniz sonra geri yükleyebilirsiniz.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Vazgeç'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Karantinaya al'),
-          ),
-        ],
-      ),
+      action: 'Karantinaya al',
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     setState(() {
       _busy = true;
       _error = null;

@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ransomaware_mobile/api/models.dart';
 import 'package:ransomaware_mobile/quarantine.dart';
-import 'package:ransomaware_mobile/screens/history_screen.dart';
+import 'package:ransomaware_mobile/screens/result_detail_screen.dart';
 
 import 'api_test.dart' show sampleResult;
 

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../api/models.dart';
-import 'result_view.dart';
+import 'risk_style.dart';
 
 /// Klasör sonucundaki risk seviyelerinin sayıları; canlı taramada ve geçmişte ortaktır.
 class RiskSummary extends StatelessWidget {

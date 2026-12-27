@@ -10,10 +10,10 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
-import unicodedata
 from typing import Protocol
 
 from ransomaware.log import get_logger
+from ransomaware.text import clean_text
 
 log = get_logger(__name__)
 
@@ -38,12 +38,6 @@ $app = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell
 
 class Notifier(Protocol):
     def show(self, title: str, text: str) -> None: ...
-
-
-def clean_text(text: str, limit: int) -> str:
-    """Görünmeyen ve yazı yönünü değiştiren karakterleri atar, uzunluğu sınırlar."""
-    clean = "".join(c for c in text if unicodedata.category(c)[0] != "C" or c == " ")
-    return clean if len(clean) <= limit else clean[: limit - 1] + "…"
 
 
 class WindowsToastNotifier:

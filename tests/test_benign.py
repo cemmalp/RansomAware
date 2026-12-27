@@ -6,8 +6,9 @@ from pathlib import Path
 import pytest
 
 from ransomaware.domain import StaticReport
+from ransomaware.evidence_store import EvidenceStore
 from ransomaware.ml.benign import collect_benign
-from ransomaware.ml.dataset import EvidenceStore, LabelRow, append_labels, read_labels
+from ransomaware.ml.dataset import LabelRow, append_labels, read_labels
 from ransomaware.static import StaticAnalyzer
 from tests.conftest import SYSTEM_PE
 

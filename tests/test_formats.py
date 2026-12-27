@@ -139,7 +139,7 @@ def test_disguised_program_names() -> None:
 
 
 def test_zip_bomb_is_not_reported_as_inspected(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("ransomaware.static.formats._MAX_INFLATED", 1000)
+    monkeypatch.setattr("ransomaware.static.documents._MAX_INFLATED", 1000)
     fmt, _ = inspect_format(_docx(**{"word/big.xml": "a" * 100_000}), "a.docx")
     assert not fmt.inspected
 

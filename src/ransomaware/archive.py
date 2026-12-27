@@ -15,8 +15,9 @@ from dataclasses import dataclass
 from pathlib import PureWindowsPath
 
 from ransomaware.domain import ArchiveReport, Evidence, RiskLevel
-from ransomaware.notify import clean_text
-from ransomaware.static.formats import is_active_name, is_zip_archive
+from ransomaware.static.common import is_active_name
+from ransomaware.static.formats import is_zip_archive
+from ransomaware.text import clean_text
 
 Judge = Callable[[bytes, str], Evidence]
 Verdict = Callable[[Evidence], RiskLevel]

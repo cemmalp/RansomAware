@@ -20,9 +20,10 @@ from pydantic import BaseModel, ConfigDict
 
 from ransomaware.agents.llm import METER
 from ransomaware.domain import AnalysisMode, RiskLevel
+from ransomaware.evidence_store import EvidenceStore
 from ransomaware.log import get_logger
 from ransomaware.ml import compute_metrics, per_family_recall
-from ransomaware.ml.dataset import DatasetRecord, EvidenceStore
+from ransomaware.ml.dataset import DatasetRecord
 from ransomaware.pipeline import AnalysisPipeline
 
 log = get_logger(__name__)

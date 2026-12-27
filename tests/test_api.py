@@ -13,8 +13,8 @@ from pydantic import SecretStr
 from ransomaware.api import create_app
 from ransomaware.config import Settings
 from ransomaware.dynamic import LocalReportStore
+from ransomaware.evidence_store import EvidenceStore
 from ransomaware.ingest import SampleResolver
-from ransomaware.ml.dataset import EvidenceStore
 from ransomaware.pipeline import AnalysisPipeline
 from ransomaware.static import StaticAnalyzer
 from tests.conftest import make_evidence

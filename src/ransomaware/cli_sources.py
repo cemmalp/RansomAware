@@ -16,6 +16,7 @@ from ransomaware.domain import DynamicReport
 
 if TYPE_CHECKING:
     from ransomaware.ml.dataset import LabelRow
+    from ransomaware.sources import MalwareBazaarClient
 
 sources_app = typer.Typer(
     help="Dış veri kaynakları: MalwareBazaar etiketleri, Triage/VirusTotal raporları."
@@ -33,8 +34,16 @@ def _key(value: object, env_name: str) -> str:
     return str(key)
 
 
-def _s() -> Settings:
-    return get_settings()
+def _bazaar(s: Settings) -> MalwareBazaarClient:
+    from ransomaware.sources import MalwareBazaarClient
+
+    return MalwareBazaarClient(
+        _key(s.malwarebazaar_auth_key, "MALWAREBAZAAR_AUTH_KEY"), timeout_s=s.download_timeout_s
+    )
+
+
+def _malware_rows(rows: list[LabelRow], family: str | None) -> list[LabelRow]:
+    return [r for r in rows if r.label == 1 and (family is None or r.family == family.lower())]
 
 
 @sources_app.command("mb-import")
@@ -47,15 +56,13 @@ def mb_import(
 ) -> None:
     """MalwareBazaar'dan bir ailenin hash ve ilk görülme tarihlerini labels.csv'ye ekler."""
     from ransomaware.ml.dataset import append_labels
-    from ransomaware.sources import MalwareBazaarClient, SourceAPIError, to_label_rows
+    from ransomaware.sources import SourceAPIError, to_label_rows
 
     if bool(signature) == bool(tag):
         typer.secho("--signature veya --tag seçeneklerinden tam olarak biri verilmeli.", err=True)
         raise typer.Exit(2)
-    s = _s()
-    client = MalwareBazaarClient(
-        _key(s.malwarebazaar_auth_key, "MALWAREBAZAAR_AUTH_KEY"), timeout_s=s.download_timeout_s
-    )
+    s = get_settings()
+    client = _bazaar(s)
     try:
         samples = (
             client.by_signature(signature, limit) if signature else client.by_tag(tag or "", limit)
@@ -131,7 +138,7 @@ def reparse(
     """
     from ransomaware.ml.dataset import read_labels
 
-    s = _s()
+    s = get_settings()
     parse = _parser(source, _malware_families(read_labels(labels)))
     raw_dir = s.raw_reports_dir / source.value
     s.reports_dir.mkdir(parents=True, exist_ok=True)
@@ -167,7 +174,7 @@ def fetch_reports(
     from ransomaware.sources import SourceAPIError
     from ransomaware.sources.virustotal import PUBLIC_API_DELAY_S
 
-    s = _s()
+    s = get_settings()
     all_rows = read_labels(labels)
     fetch = _fetcher(source, s)
     parse = _parser(source, _malware_families(all_rows))
@@ -203,7 +210,7 @@ def fetch_reports(
         try:
             raw = fetch(row.sha256)
         except SourceAPIError as exc:
-            if str(exc).startswith("HTTP 429"):
+            if exc.status == 429:
                 typer.secho(
                     "Kota doldu (HTTP 429); kalan hash'ler sonraki çalıştırmada çekilir.",
                     fg=typer.colors.YELLOW,
@@ -255,18 +262,16 @@ def verify_labels(
     from collections import Counter
 
     from ransomaware.ml.dataset import read_labels, write_labels
-    from ransomaware.sources import MalwareBazaarClient, SourceAPIError
+    from ransomaware.sources import SourceAPIError
     from ransomaware.sources.vendor_labels import LabelCheck, LabelStatus, check_label
 
-    s = _s()
-    client = MalwareBazaarClient(
-        _key(s.malwarebazaar_auth_key, "MALWAREBAZAAR_AUTH_KEY"), timeout_s=s.download_timeout_s
-    )
+    s = get_settings()
+    client = _bazaar(s)
     cache = s.raw_reports_dir / "malwarebazaar"
     cache.mkdir(parents=True, exist_ok=True)
 
     all_rows = read_labels(labels)
-    todo = [r for r in all_rows if r.label == 1 and (family is None or r.family == family.lower())]
+    todo = _malware_rows(all_rows, family)
     checks: list[LabelCheck] = []
     failed = 0
     for i, row in enumerate(todo):
@@ -331,7 +336,7 @@ def mb_download(
 ) -> None:
     """Zararlı örnekleri ŞİFRELİ ZIP olarak indirir (parola: infected). Zip açılmaz."""
     from ransomaware.ml.dataset import read_labels
-    from ransomaware.sources import MalwareBazaarClient, SourceAPIError
+    from ransomaware.sources import SourceAPIError
 
     if not isolated:
         typer.secho(
@@ -342,17 +347,10 @@ def mb_download(
         )
         raise typer.Exit(2)
 
-    s = _s()
-    client = MalwareBazaarClient(
-        _key(s.malwarebazaar_auth_key, "MALWAREBAZAAR_AUTH_KEY"), timeout_s=s.download_timeout_s
-    )
-    todo = [
-        r
-        for r in read_labels(labels)
-        if r.label == 1 and (family is None or r.family == family.lower())
-    ]
+    s = get_settings()
+    client = _bazaar(s)
     done = 0
-    for row in todo:
+    for row in _malware_rows(read_labels(labels), family):
         if done >= limit:
             break
         if any(s.samples_dir.glob(f"{row.sha256}*")):

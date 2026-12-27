@@ -96,9 +96,9 @@ def test_predictor_attaches_sorted_contributions() -> None:
     features = {n: float(v) for n, v in zip(names, x[0], strict=True)}
 
     p = predictor.predict(features)
-    assert predictor.can_explain
     assert p.base_value is not None
     impacts = [abs(c.impact) for c in p.contributions]
+    assert impacts
     assert impacts == sorted(impacts, reverse=True)
     assert {c.feature for c in p.contributions} <= set(names)
 

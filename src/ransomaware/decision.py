@@ -72,7 +72,7 @@ def model_policy(prediction: ModelPrediction | None, s: Settings) -> RiskLevel:
 
 def format_policy(evidence: Evidence) -> RiskLevel:
     """PE olmayan dosyalar için kural tabanlı karar; model bu türlerle eğitilmedi."""
-    high = {f.category for f in evidence.findings if f.severity is Severity.HIGH}
+    high = _high_categories(evidence)
     fmt = evidence.static.file_format
     passive = fmt is not None and fmt.category is FormatCategory.PASSIVE
     archive = evidence.archive
@@ -119,11 +119,9 @@ def apply_guardrails(
     if high:
         reasons.append(f"Yüksek önemli bulgular varken güvenli denemez: {', '.join(high)}.")
     pred = evidence.prediction
-    if not is_pe:
-        pass  # model yalnızca PE dosyalarını değerlendirir
-    elif pred is None:
+    if is_pe and pred is None:  # model yalnızca PE dosyalarını değerlendirir
         reasons.append("Makine öğrenmesi modeli sonucu yok; güvenli kararı doğrulanamadı.")
-    elif pred.probability >= s.safe_threshold:
+    elif is_pe and pred is not None and pred.probability >= s.safe_threshold:
         reasons.append(
             f"Model olasılığı ({pred.probability:.2f}) güvenli eşiğinin "
             f"({s.safe_threshold:.2f}) üzerinde."

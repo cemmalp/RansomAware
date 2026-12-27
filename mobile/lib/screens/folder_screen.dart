@@ -8,7 +8,7 @@ import '../history.dart';
 import '../quarantine.dart';
 import '../widgets/folder_results.dart';
 import '../widgets/turtle_progress.dart';
-import 'history_screen.dart';
+import 'result_detail_screen.dart';
 
 /// Seçilen klasörü listeler, onaydan sonra dosyaları tarar ve riske göre sıralar.
 class FolderScreen extends StatefulWidget {

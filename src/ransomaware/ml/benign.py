@@ -26,9 +26,10 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 
 from ransomaware.domain import Evidence, SampleFile
+from ransomaware.evidence_store import EvidenceStore
 from ransomaware.ingest import sha256_file
 from ransomaware.log import get_logger
-from ransomaware.ml.dataset import EvidenceStore, LabelRow
+from ransomaware.ml.dataset import LabelRow
 from ransomaware.static import StaticAnalyzer
 
 log = get_logger(__name__)

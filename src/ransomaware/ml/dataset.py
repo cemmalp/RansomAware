@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from ransomaware.domain import Evidence, SampleFile
 from ransomaware.dynamic import DynamicReportProvider
+from ransomaware.evidence_store import EvidenceStore
 from ransomaware.features import vectorize
 from ransomaware.ingest import sha256_file
 from ransomaware.log import get_logger
@@ -100,24 +101,6 @@ def write_labels(path: Path, rows: Iterable[LabelRow]) -> None:
         for r in rows:
             writer.writerow(r.model_dump(mode="json"))
     tmp.replace(path)
-
-
-class EvidenceStore:
-    def __init__(self, root: Path) -> None:
-        self._root = root
-
-    def path(self, sha256: str) -> Path:
-        return self._root / f"{sha256}.json"
-
-    def get(self, sha256: str) -> Evidence | None:
-        p = self.path(sha256)
-        return Evidence.model_validate_json(p.read_text(encoding="utf-8")) if p.is_file() else None
-
-    def put(self, evidence: Evidence) -> None:
-        self._root.mkdir(parents=True, exist_ok=True)
-        self.path(evidence.sample.sha256).write_text(
-            evidence.model_dump_json(indent=2), encoding="utf-8"
-        )
 
 
 def _find_sample(samples_dir: Path, sha256: str) -> Path | None:

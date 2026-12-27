@@ -1,54 +1,19 @@
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
-import '../api/client.dart';
-import '../api/models.dart';
-import '../format.dart';
+import '../file_scan.dart';
 import '../history.dart';
+import '../pickers.dart';
 import '../quarantine.dart';
 import '../settings.dart';
 import '../share.dart';
+import '../widgets/file_scan_form.dart';
 import '../widgets/quarantine_button.dart';
 import '../widgets/result_view.dart';
 import '../widgets/settings_dialog.dart';
-import '../widgets/turtle_progress.dart';
 import 'chat_screen.dart';
 import 'folder_screen.dart';
 import 'history_screen.dart';
 import 'quarantine_screen.dart';
-
-/// Kullanıcının seçtiği dosya. Cihazda yalnızca yolu ve adı tutulur, içeriği açılmaz.
-class PickedFile {
-  const PickedFile({
-    required this.path,
-    required this.name,
-    required this.size,
-  });
-
-  final String path;
-  final String name;
-  final int size;
-}
-
-typedef FilePickerFn = Future<PickedFile?> Function();
-typedef FolderPickerFn = Future<String?> Function();
-
-Future<PickedFile?> pickWithSystemPicker() async {
-  final f = await FilePicker.pickFile();
-  final path = f?.path;
-  if (f == null || path == null) return null;
-  return PickedFile(path: path, name: f.name, size: await f.length() ?? 0);
-}
-
-/// Android'de seçilen klasör `content://` adresidir ve dosya sistemi gibi listelenemez.
-Future<String?> pickFolderWithSystemPicker() async {
-  final uri = await FilePicker.pickDirectory();
-  if (uri == null) return null;
-  if (!uri.isScheme('file')) {
-    throw UnsupportedError('Klasör listelenemiyor: ${uri.scheme}');
-  }
-  return uri.toFilePath();
-}
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({
@@ -80,16 +45,12 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   ServerSettings? _settings;
-  PickedFile? _file;
-  AnalysisMode _mode = AnalysisMode.model;
-  bool _busy = false;
-  AnalysisResult? _result;
-
-  /// [_result] hangi dosyaya aitse onun yolu; karantina için gerekir.
-  String? _resultPath;
-  String? _error;
   late final Future<void> _settingsLoaded;
   late final ShareSource _share;
+  late final _scan = FileScanController(
+    historyStore: widget.historyStore,
+    buildApi: widget.buildApi,
+  );
   late final QuarantineStore? _quarantine =
       widget.quarantineStore ?? QuarantineStore.forDevice();
 
@@ -106,8 +67,11 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void dispose() {
     _share.dispose();
+    _scan.dispose();
     super.dispose();
   }
+
+  // ---------------------------------------------------------------- dosya ve klasör
 
   /// "Paylaş → RansomAware" ile gelen dosya ana ekranda seçilen modla hemen taranır.
   Future<void> _onShared(SharedFileEvent event) async {
@@ -116,154 +80,77 @@ class _HomeScreenState extends State<HomeScreen> {
     Navigator.of(context).popUntil((route) => route.isFirst);
     final path = event.path;
     if (event.error != null || path == null) {
-      setState(() => _error = event.error ?? 'Paylaşılan dosya okunamadı.');
+      _scan.showError(event.error ?? 'Paylaşılan dosya okunamadı.');
       return;
     }
-    if (_busy) {
-      setState(
-        () => _error = 'Önceki kontrol bitince dosyayı tekrar paylaşın.',
-      );
+    if (_scan.busy) {
+      _scan.showError('Önceki kontrol bitince dosyayı tekrar paylaşın.');
       return;
     }
-    setState(() {
-      _file = PickedFile(
+    _scan.select(
+      PickedFile(
         path: path,
         name: event.name ?? 'paylasilan-dosya',
         size: event.size,
-      );
-      _result = null;
-      _error = null;
-    });
+      ),
+    );
     await _analyze();
   }
 
   Future<void> _pick() async {
-    final f = await widget.pickFile();
-    if (f == null || !mounted) return;
-    setState(() {
-      _file = f;
-      _result = null;
-      _error = null;
-    });
+    final file = await widget.pickFile();
+    if (file != null && mounted) _scan.select(file);
+  }
+
+  Future<void> _analyze() async {
+    final settings = _settings;
+    if (settings != null) await _scan.analyze(settings);
   }
 
   Future<void> _scanFolder() async {
     final settings = _settings;
     if (settings == null) return;
     if (settings.uri == null) {
-      setState(() => _error = 'Sunucu adresi geçersiz. Ayarlardan düzeltin.');
+      _scan.showError(FileScanController.invalidAddress);
       return;
     }
-    setState(() => _error = null);
+    _scan.showError(null);
     final String? path;
     try {
       path = await widget.pickFolder();
     } on UnsupportedError {
       if (mounted) {
-        setState(
-          () => _error = 'Klasör taraması bu cihazda desteklenmiyor. Dosyaları tek tek seçin.',
+        _scan.showError(
+          'Klasör taraması bu cihazda desteklenmiyor. Dosyaları tek tek seçin.',
         );
       }
       return;
     }
     if (path == null || !mounted) return;
     final folder = path;
-    await Navigator.push(
-      context,
-      MaterialPageRoute<void>(
-        builder: (_) => FolderScreen(
-          path: folder,
-          createApi: () => widget.buildApi(settings),
-          historyStore: widget.historyStore,
-          quarantineStore: _quarantine,
-        ),
+    _open(
+      (_) => FolderScreen(
+        path: folder,
+        createApi: () => widget.buildApi(settings),
+        historyStore: widget.historyStore,
+        quarantineStore: _quarantine,
       ),
     );
   }
 
-  Future<void> _analyze() async {
-    final file = _file;
-    final settings = _settings;
-    if (file == null || settings == null) return;
-    if (settings.uri == null) {
-      setState(() => _error = 'Sunucu adresi geçersiz. Ayarlardan düzeltin.');
-      return;
-    }
-    setState(() {
-      _busy = true;
-      _result = null;
-      _error = null;
-    });
-    final api = widget.buildApi(settings);
-    try {
-      final r = await api.analyzeFile(
-        file.path,
-        fileName: file.name,
-        mode: _mode,
-      );
-      if (mounted) {
-        setState(() {
-          _result = r;
-          _resultPath = file.path;
-        });
-      }
-      await _remember(r);
-    } on ApiException catch (e) {
-      if (mounted) setState(() => _error = e.message);
-    } catch (_) {
-      if (mounted) {
-        setState(() => _error = 'Beklenmeyen bir hata oluştu. Tekrar deneyin.');
-      }
-    } finally {
-      api.close();
-      if (mounted) setState(() => _busy = false);
-    }
-  }
+  // ---------------------------------------------------------------- diğer ekranlar
+
+  void _open(WidgetBuilder builder) =>
+      Navigator.push(context, MaterialPageRoute<void>(builder: builder));
 
   void _openChat() {
-    final result = _result;
+    final result = _scan.result;
     final settings = _settings;
-    if (result == null || settings == null || settings.uri == null) return;
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => ChatScreen(
-          result: result,
-          createApi: () => widget.buildApi(settings),
-        ),
-      ),
-    );
-  }
-
-  Widget? _quarantineButton() {
-    final store = _quarantine;
-    final result = _result;
-    final path = _resultPath;
-    if (store == null || result == null || path == null) return null;
-    if (!canQuarantine(result.riskLevel)) return null;
-    return QuarantineButton(
-      key: ObjectKey(result),
-      store: store,
-      path: path,
-      result: result,
-      // Dosya artık yerinde değil; yeniden taranamaz.
-      onQuarantined: () => setState(() => _file = null),
-    );
-  }
-
-  /// Geçmişe yazılamaması, alınmış analiz sonucunu hataya çevirmez.
-  Future<void> _remember(AnalysisResult result) async {
-    try {
-      await widget.historyStore.add(result);
-    } catch (e) {
-      debugPrint('Geçmiş kaydedilemedi: $e');
-    }
-  }
-
-  void _openHistory() {
-    Navigator.push(
-      context,
-      MaterialPageRoute<void>(
-        builder: (_) => HistoryScreen(store: widget.historyStore),
+    if (result == null || settings?.uri == null) return;
+    _open(
+      (_) => ChatScreen(
+        result: result,
+        createApi: () => widget.buildApi(settings!),
       ),
     );
   }
@@ -281,130 +168,41 @@ class _HomeScreenState extends State<HomeScreen> {
     if (mounted) setState(() => _settings = updated);
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final file = _file;
+  Widget? _quarantineButton() {
+    final store = _quarantine;
+    final result = _scan.result;
+    final path = _scan.resultPath;
+    if (store == null || result == null || path == null) return null;
+    if (!canQuarantine(result.riskLevel)) return null;
+    return QuarantineButton(
+      key: ObjectKey(result),
+      store: store,
+      path: path,
+      result: result,
+      onQuarantined: _scan.fileMovedAway,
+    );
+  }
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Image.asset(
-              'assets/logo.png',
-              height: 32,
-              excludeFromSemantics: true,
-            ),
-            const SizedBox(width: 10),
-            const Text('RansomAware'),
-          ],
-        ),
-        actions: [
-          if (_quarantine != null)
-            IconButton(
-              tooltip: 'Karantina',
-              icon: const Icon(Icons.inventory_2_outlined),
-              onPressed: () => openQuarantine(context, _quarantine),
-            ),
-          IconButton(
-            tooltip: 'Geçmiş',
-            icon: const Icon(Icons.history),
-            onPressed: _openHistory,
-          ),
-          IconButton(
-            tooltip: 'Sunucu ayarları',
-            icon: const Icon(Icons.settings_outlined),
-            onPressed: _settings == null || _busy ? null : _openSettings,
-          ),
-        ],
-      ),
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _scan,
+    builder: (context, _) => Scaffold(
+      appBar: _appBar(),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            Text(
-              'Şüpheli dosyayı açmadan kontrol edin',
-              style: theme.textTheme.titleLarge,
+            FileScanForm(
+              scan: _scan,
+              ready: _settings != null,
+              onPick: _pick,
+              onScanFolder: _scanFolder,
+              onAnalyze: _analyze,
             ),
-            const SizedBox(height: 4),
-            Text(
-              'Dosya cihazınızda açılmaz veya çalıştırılmaz; incelenmek üzere '
-              'analiz sunucusuna gönderilir.',
-              style: theme.textTheme.bodyMedium,
-            ),
-            const SizedBox(height: 16),
-            Wrap(
-              spacing: 12,
-              runSpacing: 8,
-              children: [
-                OutlinedButton.icon(
-                  onPressed: _busy ? null : _pick,
-                  icon: const Icon(Icons.attach_file),
-                  label: Text(file == null ? 'Dosya seç' : 'Başka dosya seç'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: _busy || _settings == null ? null : _scanFolder,
-                  icon: const Icon(Icons.folder_open),
-                  label: const Text('Klasör tara'),
-                ),
-              ],
-            ),
-            if (file != null)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.insert_drive_file_outlined),
-                title: Text(file.name, overflow: TextOverflow.ellipsis),
-                subtitle: Text(formatSize(file.size)),
-              ),
-            const SizedBox(height: 8),
-            SegmentedButton<AnalysisMode>(
-              segments: [
-                for (final m in AnalysisMode.values)
-                  ButtonSegment(value: m, label: Text(m.label)),
-              ],
-              selected: {_mode},
-              onSelectionChanged: _busy
-                  ? null
-                  : (s) => setState(() => _mode = s.first),
-            ),
-            const SizedBox(height: 4),
-            Text(_mode.description, style: theme.textTheme.bodySmall),
-            const SizedBox(height: 16),
-            FilledButton.icon(
-              onPressed: file == null || _busy || _settings == null
-                  ? null
-                  : _analyze,
-              icon: const Icon(Icons.shield_outlined),
-              label: const Text('Kontrol et'),
-            ),
-            if (_busy) ...[
-              const SizedBox(height: 16),
-              Text(
-                _mode == AnalysisMode.dual
-                    ? 'Ayrıntılı inceleniyor… Yapay zekâ ajanları açıksa birkaç dakika sürebilir.'
-                    : 'Analiz ediliyor…',
-              ),
-              const SizedBox(height: 8),
-              const TurtleProgress(),
-            ],
-            if (_error != null) ...[
-              const SizedBox(height: 16),
-              Card(
-                color: theme.colorScheme.errorContainer,
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Text(
-                    _error!,
-                    style: TextStyle(color: theme.colorScheme.onErrorContainer),
-                  ),
-                ),
-              ),
-            ],
-            if (_result != null) ...[
+            if (_scan.result != null) ...[
               const SizedBox(height: 16),
               ResultView(
-                result: _result!,
+                result: _scan.result!,
                 onAsk: _openChat,
                 quarantine: _quarantineButton(),
               ),
@@ -412,6 +210,36 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
         ),
       ),
-    );
-  }
+    ),
+  );
+
+  AppBar _appBar() => AppBar(
+    title: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Image.asset('assets/logo.png', height: 32, excludeFromSemantics: true),
+        const SizedBox(width: 10),
+        const Text('RansomAware'),
+      ],
+    ),
+    actions: [
+      if (_quarantine != null)
+        IconButton(
+          tooltip: 'Karantina',
+          icon: const Icon(Icons.inventory_2_outlined),
+          onPressed: () => openQuarantine(context, _quarantine),
+        ),
+      IconButton(
+        tooltip: 'Geçmiş',
+        icon: const Icon(Icons.history),
+        onPressed: () =>
+            _open((_) => HistoryScreen(store: widget.historyStore)),
+      ),
+      IconButton(
+        tooltip: 'Sunucu ayarları',
+        icon: const Icon(Icons.settings_outlined),
+        onPressed: _settings == null || _scan.busy ? null : _openSettings,
+      ),
+    ],
+  );
 }

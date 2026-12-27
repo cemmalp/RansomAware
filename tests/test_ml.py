@@ -6,6 +6,7 @@ from datetime import date, timedelta
 import pytest
 
 from ransomaware.domain import DynamicReport
+from ransomaware.evidence_store import EvidenceStore
 from ransomaware.features import FEATURE_NAMES
 from ransomaware.ml import (
     ModelPredictor,
@@ -16,7 +17,7 @@ from ransomaware.ml import (
     temporal_split,
     train_model,
 )
-from ransomaware.ml.dataset import DatasetRecord, EvidenceStore, LabelRow, build_dataset
+from ransomaware.ml.dataset import DatasetRecord, LabelRow, build_dataset
 from ransomaware.static import StaticAnalyzer
 from tests.conftest import make_evidence
 
