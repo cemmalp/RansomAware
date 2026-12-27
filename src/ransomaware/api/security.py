@@ -1,41 +1,91 @@
-"""API erişim kuralları: anahtar, tarayıcı istekleri ve yerel bağlantı denetimi."""
+"""API erişim kuralları. Tümü istek gövdesi okunmadan önce uygulanır.
+
+FastAPI, yüklenen dosyayı uç nokta ve ``Depends`` denetimlerinden önce geçici dosyaya yazar.
+Anahtar ve boyut denetimi orada kalsaydı, anahtarı olmayan biri diski doldurabilirdi.
+"""
 
 from __future__ import annotations
 
+import asyncio
 import secrets
-from collections.abc import Awaitable, Callable
-from typing import Annotated
 
-from fastapi import Header, HTTPException, Request
-from fastapi.responses import JSONResponse, Response
+from fastapi import HTTPException
+from fastapi.responses import JSONResponse
 from pydantic import SecretStr
+from starlette.datastructures import Headers
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "[::1]"})
 
-Next = Callable[[Request], Awaitable[Response]]
+_TOO_LARGE = "Dosya boyut sınırını aşıyor."
+# Reddedilen isteğin kalanı bu süre boyunca okunup atılır; yoksa bağlantı kopar ve istemci
+# hatanın nedenini göremez.
+_DRAIN_S = 30.0
 
 
-def api_key_guard(expected: SecretStr | None) -> Callable[..., None]:
-    def require_api_key(x_api_key: Annotated[str | None, Header()] = None) -> None:
-        if expected is None:
+class Gatekeeper:
+    """Tarayıcı, ``Host``, API anahtarı ve boyut denetimini yapan ASGI katmanı."""
+
+    def __init__(
+        self, app: ASGIApp, *, api_key: SecretStr | None, local_only: bool, max_body: int
+    ) -> None:
+        self._app = app
+        self._key = api_key
+        self._local_only = local_only
+        self._max_body = max_body
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self._app(scope, receive, send)
             return
-        if x_api_key is None or not secrets.compare_digest(
-            x_api_key.encode(), expected.get_secret_value().encode()
-        ):
-            raise HTTPException(401, "Geçersiz veya eksik API anahtarı.")
+        refusal = self._refusal(Headers(scope=scope))
+        if refusal is not None:
+            status, detail = refusal
+            await _drain(receive)
+            await JSONResponse({"detail": detail}, status)(scope, receive, send)
+            return
+        await self._app(scope, self._limited(receive), send)
 
-    return require_api_key
+    def _refusal(self, headers: Headers) -> tuple[int, str] | None:
+        if "origin" in headers:
+            return 403, "Tarayıcıdan gelen istekler kabul edilmez."
+        if self._local_only and _host_name(headers.get("host", "")) not in LOCAL_HOSTS:
+            return 403, "Bu sunucu yalnızca yerel bağlantı kabul eder."
+        if self._key is not None and not _same_key(headers.get("x-api-key"), self._key):
+            return 401, "Geçersiz veya eksik API anahtarı."
+        declared = headers.get("content-length", "")
+        if declared.isdigit() and int(declared) > self._max_body:
+            return 413, _TOO_LARGE
+        return None
+
+    def _limited(self, receive: Receive) -> Receive:
+        """Boyutunu bildirmeyen (chunked) istekleri de sınırda keser."""
+        total = 0
+
+        async def limited() -> Message:
+            nonlocal total
+            message = await receive()
+            total += len(message.get("body", b""))
+            if total > self._max_body:
+                raise HTTPException(413, _TOO_LARGE)
+            return message
+
+        return limited
 
 
-def origin_guard(*, local_only: bool) -> Callable[[Request, Next], Awaitable[Response]]:
-    async def reject_browsers_and_foreign_hosts(request: Request, call_next: Next) -> Response:
-        if "origin" in request.headers:
-            return JSONResponse({"detail": "Tarayıcıdan gelen istekler kabul edilmez."}, 403)
-        if local_only and _host_name(request.headers.get("host", "")) not in LOCAL_HOSTS:
-            return JSONResponse({"detail": "Bu sunucu yalnızca yerel bağlantı kabul eder."}, 403)
-        return await call_next(request)
+def _same_key(given: str | None, expected: SecretStr) -> bool:
+    return given is not None and secrets.compare_digest(
+        given.encode(), expected.get_secret_value().encode()
+    )
 
-    return reject_browsers_and_foreign_hosts
+
+async def _drain(receive: Receive) -> None:
+    try:
+        async with asyncio.timeout(_DRAIN_S):
+            while (await receive()).get("more_body", False):
+                pass
+    except TimeoutError:
+        return
 
 
 def _host_name(host: str) -> str:

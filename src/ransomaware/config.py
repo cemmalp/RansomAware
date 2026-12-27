@@ -21,6 +21,7 @@ class Settings(BaseSettings):
         env_prefix="RANSOMAWARE_",
         env_file=".env",
         env_file_encoding="utf-8",
+        env_ignore_empty=True,  # "RANSOMAWARE_API_KEY=" boş anahtar değil, ayarsız sayılır
         extra="ignore",
     )
 

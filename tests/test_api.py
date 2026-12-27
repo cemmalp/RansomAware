@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 from types import SimpleNamespace
+from typing import Any
 
 import anthropic
 import pytest
@@ -272,3 +274,68 @@ def test_recent_evidence_is_pruned(settings: Settings) -> None:
     for i in range(4):
         _upload(client, PAYLOAD + bytes([i]))
     assert len(list(small.recent_evidence_dir.glob("*.json"))) == 2
+
+
+# --------------------------------------------------------------------------- gövde okunmadan ret
+
+
+def _call_raw(app: Any, headers: dict[str, str], chunks: int) -> tuple[int, int]:
+    """Uygulamayı doğrudan ASGI ile çağırır; (durum kodu, okunan parça sayısı) döndürür."""
+    head = b'--b\r\nContent-Disposition: form-data; name="file"; filename="a"\r\n\r\n'
+    read = 0
+    status = 0
+
+    async def receive() -> dict[str, Any]:
+        nonlocal read
+        read += 1
+        body = head if read == 1 else b"A" * 65536
+        return {"type": "http.request", "body": body, "more_body": read < chunks}
+
+    async def send(message: dict[str, Any]) -> None:
+        nonlocal status
+        status = message.get("status", status)
+
+    raw = {"host": "127.0.0.1", "content-type": "multipart/form-data; boundary=b", **headers}
+    scope = {
+        "type": "http",
+        "http_version": "1.1",
+        "method": "POST",
+        "path": "/v1/analyze",
+        "raw_path": b"/v1/analyze",
+        "root_path": "",
+        "scheme": "http",
+        "query_string": b"mode=model",
+        "headers": [(k.encode(), v.encode()) for k, v in raw.items()],
+    }
+    asyncio.run(app(scope, receive, send))
+    return status, read
+
+
+def test_upload_without_key_is_never_parsed(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    keyed = settings.model_copy(update={"api_key": SecretStr("test-anahtar")})
+    app = create_app(keyed)
+
+    def fail(*_: object, **__: object) -> None:
+        raise AssertionError("gövde anahtar denetiminden önce ayrıştırıldı")
+
+    monkeypatch.setattr("starlette.requests.MultiPartParser", fail)
+    assert _call_raw(app, {}, chunks=20)[0] == 401
+
+
+def test_chunked_upload_stops_at_the_limit(settings: Settings) -> None:
+    small = settings.model_copy(update={"max_file_bytes": 200_000})
+    status, read = _call_raw(create_app(small), {}, chunks=1000)
+    assert status == 413
+    assert read < 10  # kalan yaklaşık 990 parça okunmaz
+
+
+def test_declared_size_over_limit_is_rejected(settings: Settings) -> None:
+    small = settings.model_copy(update={"max_file_bytes": 8})
+    assert _call_raw(create_app(small), {"content-length": "999999"}, chunks=2)[0] == 413
+
+
+def test_empty_key_in_environment_means_no_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RANSOMAWARE_API_KEY", "")
+    assert Settings(_env_file=None).api_key is None

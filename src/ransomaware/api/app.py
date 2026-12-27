@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, File, HTTPException, Path, Request, UploadFile
+from fastapi import FastAPI, File, Path, UploadFile
 
 from ransomaware.api.analysis import AnalysisService, PipelineFactory
 from ransomaware.api.chat import ChatFactory, ChatService
@@ -16,7 +16,7 @@ from ransomaware.api.schemas import (
     HealthOut,
     ModeQuery,
 )
-from ransomaware.api.security import api_key_guard, origin_guard
+from ransomaware.api.security import Gatekeeper
 from ransomaware.config import Settings
 from ransomaware.domain import AnalysisMode
 
@@ -40,12 +40,16 @@ def create_app(
         title="RansomAware API",
         version=API_VERSION,
         description="Dosyaları çalıştırmadan fidye yazılımı riskini değerlendirir.",
-        dependencies=[Depends(api_key_guard(settings.api_key))],
         docs_url=None,
         redoc_url=None,
         openapi_url=None,
     )
-    app.middleware("http")(origin_guard(local_only=local_only))
+    app.add_middleware(
+        Gatekeeper,
+        api_key=settings.api_key,
+        local_only=local_only,
+        max_body=settings.max_file_bytes + _MULTIPART_OVERHEAD,
+    )
 
     @app.get("/v1/health")
     def health() -> HealthOut:
@@ -58,14 +62,9 @@ def create_app(
 
     @app.post("/v1/analyze")
     def analyze(
-        request: Request,
         file: Annotated[UploadFile, File(description="İncelenecek dosya; çalıştırılmaz")],
         mode: ModeQuery = AnalysisMode.DUAL_AGENT,
     ) -> AnalysisOut:
-        declared = request.headers.get("content-length")
-        limit = settings.max_file_bytes + _MULTIPART_OVERHEAD
-        if declared and declared.isdigit() and int(declared) > limit:
-            raise HTTPException(413, "Dosya boyut sınırını aşıyor.")
         return analysis.analyze_upload(file.file, file.filename or "upload", mode)
 
     @app.get("/v1/hashes/{sha256}")

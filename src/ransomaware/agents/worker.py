@@ -11,7 +11,7 @@ from typing import Any
 
 import anthropic
 
-from ransomaware.agents.evidence_view import TOOL_DEFINITIONS, EvidenceTools
+from ransomaware.agents.evidence_view import TOOL_DEFINITIONS, EvidenceTools, wrap_untrusted
 from ransomaware.agents.llm import AgentError, LLMConfig, create_message, parse_output
 from ransomaware.agents.prompts import WORKER_SCHEMA, WORKER_SYSTEM
 from ransomaware.domain import Evidence, WorkerAssessment
@@ -76,7 +76,7 @@ def _initial_prompt(evidence: Evidence, feedback: str | None) -> str:
         f"SHA-256: {evidence.sample.sha256}",
         f"Size: {evidence.sample.size} bytes",
         "File name as provided by the user (untrusted):",
-        f"<untrusted_evidence>{evidence.sample.display_name}</untrusted_evidence>",
+        wrap_untrusted(evidence.sample.display_name),
     ]
     if feedback:
         parts += [

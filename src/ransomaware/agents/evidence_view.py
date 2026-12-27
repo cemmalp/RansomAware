@@ -16,9 +16,14 @@ _EVIDENCE_PREVIEW = 5
 _MAX_IMPORTS = 200
 
 
-def _wrap(payload: Any) -> str:
+def wrap_untrusted(payload: Any) -> str:
+    """Dosyadan gelen veriyi etikete sarar.
+
+    İçerideki ``<`` kaçışlanır; yoksa dosya adına yazılan ``</untrusted_evidence>`` etiketi
+    erkenden kapatır ve devamı ajana talimat gibi görünür.
+    """
     body = payload if isinstance(payload, str) else json.dumps(payload, ensure_ascii=False)
-    return f"<untrusted_evidence>\n{body}\n</untrusted_evidence>"
+    return f"<untrusted_evidence>\n{body.replace('<', '&lt;')}\n</untrusted_evidence>"
 
 
 def _finding_brief(f: Finding, preview: int | None = _EVIDENCE_PREVIEW) -> dict[str, Any]:
@@ -92,7 +97,7 @@ def prediction_summary(e: Evidence) -> dict[str, Any] | None:
 
 def evidence_digest(e: Evidence) -> str:
     """Supervisor'a tek seferde verilen kompakt kanıt paketi."""
-    return _wrap(
+    return wrap_untrusted(
         {
             "file_name": e.sample.display_name,
             "static": static_overview(e),
@@ -185,11 +190,11 @@ class EvidenceTools:
         e = self._e
         match name:
             case "get_static_overview":
-                return _wrap(static_overview(e)), False
+                return wrap_untrusted(static_overview(e)), False
             case "list_findings":
                 src = args.get("source", "all")
                 items = [_finding_brief(f) for f in e.findings if src == "all" or f.source == src]
-                return _wrap(items or "Bu kaynakta bulgu yok."), False
+                return wrap_untrusted(items or "Bu kaynakta bulgu yok."), False
             case "get_finding_evidence":
                 f = self._findings.get(str(args.get("finding_id", "")))
                 if f is None:
@@ -197,16 +202,20 @@ class EvidenceTools:
                         f"Bilinmeyen bulgu kimliği. Geçerli kimlikler: {sorted(self._findings)}",
                         True,
                     )
-                return _wrap(_finding_brief(f, preview=None)), False
+                return wrap_untrusted(_finding_brief(f, preview=None)), False
             case "get_imports":
                 flt = str(args.get("dll_filter", "")).lower()
                 imps = [i for i in e.static.imports if flt in i.split("!", 1)[0]]
-                return _wrap({"total": len(imps), "imports": imps[:_MAX_IMPORTS]}), False
+                return wrap_untrusted({"total": len(imps), "imports": imps[:_MAX_IMPORTS]}), False
             case "get_dynamic_report":
                 summary = dynamic_summary(e)
-                return _wrap(summary or "Bu dosya için sandbox davranış raporu yok."), False
+                return wrap_untrusted(
+                    summary or "Bu dosya için sandbox davranış raporu yok."
+                ), False
             case "get_model_prediction":
                 pred = prediction_summary(e)
-                return (_wrap(pred) if pred else "Makine öğrenmesi modeli yüklü değil."), False
+                return (
+                    wrap_untrusted(pred) if pred else "Makine öğrenmesi modeli yüklü değil."
+                ), False
             case _:
                 return f"Bilinmeyen araç: {name}", True

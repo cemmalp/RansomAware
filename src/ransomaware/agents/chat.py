@@ -12,7 +12,7 @@ from typing import Literal
 
 import anthropic
 
-from ransomaware.agents.evidence_view import evidence_digest
+from ransomaware.agents.evidence_view import evidence_digest, wrap_untrusted
 from ransomaware.agents.llm import LLMConfig, create_message, final_text
 from ransomaware.domain import Evidence, RiskLevel
 from ransomaware.log import get_logger
@@ -84,7 +84,7 @@ class ChatAgent:
                     else ""
                 ),
                 "Explanation shown to the user (it may quote text from the file):",
-                f"<untrusted_evidence>\n{verdict.explanation}\n</untrusted_evidence>",
+                wrap_untrusted(verdict.explanation),
                 "Evidence for this file:",
                 evidence_digest(evidence),
             ]

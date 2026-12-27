@@ -10,15 +10,67 @@ diğer aileler karşılaştırma için kullanılır.
 
 ## Proje Özeti
 
-Projemizde dosyaları çalıştırmadan inceleyerek fidye yazılımı riskini belirlemeyi amaçlıyoruz. Çalışmada çoğunlukla Akira ve LockBit ailelerine odaklanıyoruz. Temel olarak iki yapay zekâ ajanının birlikte çalışmasının tek ajana göre daha doğru sonuç verip vermediğini araştırmayı hedefliyoruz.
+Projemizde dosyaları çalıştırmadan inceleyerek fidye yazılımı riskini belirlemeyi amaçlıyoruz. Çalışmada çoğunlukla Akira ve LockBit ailelerine odaklanıyoruz. Temel araştırma sorumuz, iki yapay zekâ ajanının birlikte çalışmasının tek ajana göre daha doğru sonuç verip vermediğidir.
 
-Sistem önce dosyanın içeriğini inceleyecek ardından şifreleme ile ilgili işlevler ve yedek silme komutları gibi bulgular aranacaktır. Dosyanın daha önce hazırlanmış bir sandbox raporu varsa hash bilgisiyle bu rapora ulaşılacak, rapor bulunmaması dosyanın güvenli olduğu anlamına gelmeyecektir.
+Sistem önce dosyanın içeriğini inceler; şifreleme ile ilgili işlevler ve yedek silme komutları gibi bulguları arar. Dosyanın daha önce hazırlanmış bir sandbox raporu varsa hash bilgisiyle bu rapora ulaşılır. Rapor bulunmaması dosyanın güvenli olduğu anlamına gelmez.
 
-Elde edilen bilgiler ise makine öğrenmesi modeline aktarılacak. Başlangıçta Random Forest ve XGBoost gibi modeller ile denenmesi planlanmıştır. Worker ajanı bulguları değerlendirip karar verecek. Supervisor ise bu kararın kanıtlarla uyumlu olup olmadığını kontrol edecek. Sonuç kullanıcıya güvenli,şüpheli,yüksek risk veya belirsiz olarak gösterilecektir. Yeterli bilgi yoksa güvenli kararı verilmeyecek.
+Elde edilen bilgiler makine öğrenmesi modeline aktarılır. Worker ajanı bulguları değerlendirip karar verir, Supervisor bu kararın kanıtlarla uyumlu olup olmadığını denetler. Sonuç kullanıcıya güvenli, şüpheli, yüksek risk veya belirsiz olarak, 1-100 arası bir şüphe puanıyla gösterilir. Yeterli bilgi yoksa güvenli kararı verilmez.
 
-Veri setimizde şimdilik 144 Akira ve 132 LockBit örneği ile 400 zararsız Windows programı bulunuyor. Zararlı örneklerin etiketlerini en az iki bağımsız güvenlik firmasının sonuçlarıyla doğruluyoruz. Eğitim ve test verilerini ayırırken benzer dosyaları aynı grupta tutacağız. Eski örneklerle eğitilen sistemi yeni örneklerle de test edeceğiz. Hedefimiz daha önce görülmemiş Akira örneklerinde %85 F1 skoruna ulaşmak. Bu değer henüz elde edilen bir sonuç değil hedeflenen sonuçtur. Tek ajanlı ve iki ajanlı yapıları aynı örnekler üzerinde karşılaştırmakta projemizin alanlarından biridir.
+Fidye yazılımları çoğunlukla e-posta ekleri, mesajlaşma uygulamaları ve indirme bağlantılarıyla yayıldığı için kullanıcının dosyayı ilk gördüğü yer çoğu zaman telefonudur. Bu yüzden Flutter ile Windows ve Android'de çalışan bir uygulama geliştirdik. Uygulama dosyayı cihazda incelemez; analiz sunucusuna gönderir ve sonucu nedeniyle birlikte gösterir. Böylece telefon ve bilgisayar aynı karar mekanizmasını kullanır.
 
-Mobil uygulamanın Flutter ile geliştirilmesi planlanıp uygulamamızın amacı kullanıcının mobilden şüpheli bir dosyayı açmadan kontrol ettirebilmesi ve sonucu anlayabilmesini sağlamaktır. Fidye yazılımları çoğunlukla e-posta ekleri, mesajlaşma uygulamaları ve indirme bağlantıları üzerinden yayıldığı bu dönemde kullanıcının dosyayı ilk gördüğü yer çoğu zaman telefonu olabiliyor. Uygulama şüpheli indirilen dosyaları telefonda incelemez, dosyayı veya özet değerini analiz sunucusuna gönderir ve dönen sonucu anlaşılabilir şekilde nedeniyle beraber gösterir. Böylece ağır analiz işi telefona yük olmaz ve telefon ile bilgisayar aynı karar mekanizmasını kullanır. Kullanıcı geçmiş dosya analizlerine ve dosyanın güvenlik derecesi gerekçelerinin olduğu ekranlara da erişebilir.
+## Neler yapabiliyor?
+
+- **Dosya ve klasör tarama:** Program, belge, PDF, komut dosyası ve ZIP arşivleri açılmadan incelenir.
+- **Şüphe puanı:** Karar, renkli bir halka içinde 1-100 arası puanla gösterilir.
+
+  | Puan | Karar |
+  |---|---|
+  | 1-19 | Güvenli |
+  | 20-49 | Belirsiz |
+  | 50-79 | Şüpheli |
+  | 80-100 | Yüksek Risk |
+
+  Puan bir olasılık değildir; model sonucu ile güçlü bulgulardan hesaplanır ve kararı değiştirmez.
+- **Sohbet asistanı:** Kullanıcı taranan dosyanın sonucunu sade dille sorabilir (Claude API anahtarı gerekir).
+- **Karantina (Windows):** Riskli dosya açılamayacak biçimde saklanır, istenirse geri yüklenir.
+- **Paylaşarak tarama (Android):** Başka bir uygulamadan gelen dosya "Paylaş" menüsüyle kontrol edilir.
+- **Geçmiş:** Önceki sonuçlar gerekçeleriyle birlikte cihazda saklanır.
+- **İndirilenleri izleme ve tuzak dosyalar (Windows):** Yeni inen riskli dosyada veya tuzak dosyalar
+  değiştiğinde uyarı verilir.
+
+## Sonuçlar
+
+**Veri seti:** 144 Akira, 132 LockBit ve 744 zararsız Windows programı. Zararlı etiketleri en az iki
+bağımsız güvenlik firmasının sonucuyla doğrulandı. Kullanılan model Random Forest'tır.
+
+| Test | Sonuç |
+|---|---|
+| Ayrılmış test kümesi (137 Akira, 148 zararsız) | F1 = 1,00 |
+| Yeni Akira örnekleri (13 Windows, 4 Linux) | 17/17 Yüksek Risk |
+| Genişletilmiş Akira testi (127 Windows, 26 Linux) | 150/153 Yüksek Risk, 3 Belirsiz |
+| Ajan deneyi (test kümesinden 30 Akira, 29 zararsız) | F1: model 0,938 · tek ajan 0,909 · iki ajan 0,857 |
+
+Başlangıçtaki hedefimiz, daha önce görülmemiş Akira örneklerinde en az %85 F1 idi; ayrılmış test
+kümesinde bu hedef aşıldı.
+
+**Araştırma sorusunun cevabı:** Bu deneyde iki ajan daha doğru sonuç vermedi. Üç yöntem de 30
+Akira'nın hepsini yakaladı; iki ajan zararsız dosyalarda daha sık "Belirsiz" dedi, tek ajana göre yaklaşık 1,8 kat
+pahalı ve 2,3 kat yavaştı. Tek ajan ile iki ajan arasındaki fark, 59 dosyada istatistiksel olarak
+anlamlı değildir.
+
+### Sınırlar
+
+- **F1 = 1,00 tek başına yanıltıcıdır.** Testteki 137 Akira birbirine çok benzer ve tek bir benzerlik
+  grubundadır. Bu gruptan hiçbir örnek eğitimde yoktu, ama sonuç çeşitliliği ölçmez.
+- **Çok farklı sürümler zordur.** Genişletilmiş testte veri setindeki hiçbir dosyaya benzemeyen yalnızca
+  3 Windows örneği vardı ve model üçünü de kaçırdı ("Belirsiz"). Sonradan eklenen kuralla "Şüpheli"
+  oluyorlar; bu kural yeni örneklerle ayrıca sınanmalıdır.
+- **Linux dosyalarına model bakmaz.** Karar, dosyadaki fidye notu ve aile izlerine dayanır.
+- **Paketlenmiş programlar yanlış alarm verir.** UPX ile paketlenen 30 zararsız programın 28'i
+  "Şüpheli", 2'si "Belirsiz" çıktı.
+
+Ayrıntılar: [ajan deneyi](experiments/sonuclar.md) · [yeni Akira testi](experiments/akira_holdout.md) ·
+[genişletilmiş Akira testi](experiments/akira_genis.md) · [UPX testi](experiments/upx_paketleme.md)
 
 ## Mimari
 
@@ -26,7 +78,7 @@ Mobil uygulamanın Flutter ile geliştirilmesi planlanıp uygulamamızın amacı
 Kullanıcı (dosya yolu / URL)
         │  ingest: hash, boyut sınırı, URL → karantina (dosya asla çalıştırılmaz)
         ▼
-  Statik analiz (PE, import, entropi, dizgi) ────────┐
+  Statik analiz (PE, belge, komut, arşiv) ───────────┐
   Sandbox raporu (CAPE / normalize JSON)          ───┼─► Evidence ─► özellik vektörü ─► ML modeli
                                                      │
                      ┌───────────────────────────────┘
@@ -40,7 +92,7 @@ Kullanıcı (dosya yolu / URL)
          Karar kuralları ── "güvenli" yalnızca kanıt destekliyorsa
                      │
                      ▼
-   Sonuç: Güvenli · Şüpheli · Yüksek Risk · Belirsiz  (+ bulgular ve gerekçe)
+   Sonuç: Güvenli · Şüpheli · Yüksek Risk · Belirsiz  (+ şüphe puanı, bulgular ve gerekçe)
 ```
 
 ### Katmanlar
@@ -75,6 +127,10 @@ pip install -e ".[dev,xgboost,tlsh,api]"
 copy .env.example .env                   # ANTHROPIC_API_KEY değerini girin
 ```
 
+Python 3.11 veya üstü gerekir. Eğitilmiş model ve kanıt dosyaları repoda yoktur; model
+`build-dataset` ve `train` ile üretilir (aşağıda). Claude API anahtarı yalnızca ajanlar ve sohbet
+için gerekir; `--mode model` anahtarsız çalışır.
+
 ## Kullanım
 
 ```powershell
@@ -106,10 +162,26 @@ ransomaware experiment --modes model,single,dual --limit 50
 # İndirilenler klasörünü izleme: yeni dosyalar açılmadan incelenir, riskliyse bildirim gelir
 ransomaware watch                 # başka klasör: --folder D:\Indirmeler
 
+# Tuzak dosyalar: şifreleme başlarsa uyarı verir
+ransomaware canary place --folder D:\Belgeler
+ransomaware canary watch
+ransomaware canary remove
+
 # Uygulama: önce sunucu, sonra Flutter istemcisi
 ransomaware serve
 cd mobile; flutter run -d windows
 ```
+
+### Demo dosyaları
+
+`demo/` klasöründeki dosyaların tamamı zararsızdır; bazıları yalnızca riskli görünecek biçimde
+hazırlanmıştır. `.gitignore` arşivleri ve `.exe` dosyalarını engellediği için `*` işaretliler repoda yoktur.
+
+| Dosya | Sonuç (`--mode model`) |
+|---|---|
+| `ders-notu.txt`, `logo.png`, `rapor.pdf`, `belgeler.zip`* | Güvenli |
+| `yedekle.bat` | Belirsiz |
+| `ekler/DOSYALARIM_NEREDE.txt`, `ekler/fatura.pdf.exe`*, `ekler/mail-eki.zip`* | Şüpheli |
 
 ## Yapay zekâ ajanları
 
@@ -122,7 +194,8 @@ cd mobile; flutter run -d windows
   güvenlik sınıflandırıcılarını tetikleyebileceği için **sunucu tarafı yedek model**
   (`fallbacks="default"`) açıktır; tüm zincir reddederse sonuç *Belirsiz* olur.
 * Dosyadan çıkarılan dizgiler saldırgan kontrolündedir: araç çıktıları
-  `<untrusted_evidence>` etiketiyle sarılır ve istemlerde yalnızca veri olarak işaretlenir.
+  `<untrusted_evidence>` etiketiyle sarılır ve istemlerde yalnızca veri olarak işaretlenir. İçerik
+  kaçışlanır; dosya adına yazılan bir kapanış etiketi bu sınırın dışına çıkamaz.
 * Ajan döngüsü bilinçli olarak Messages API üzerinde yerel olarak çalışır: kanıt ve örnekler
   analiz makinesinden çıkmaz, tur sayısı deneyler için kesin olarak sınırlanır.
 
@@ -135,16 +208,21 @@ cd mobile; flutter run -d windows
 - URL ile analizde dosya kullanıcının makinesine değil karantina dizinine, uzantısız ve
   salt okunur olarak indirilir. URL analizi izole analiz ortamında çalıştırılmalıdır.
 - Windows programı olmayan dosyalar modele verilmez; `static/formats.py` kurallarıyla
-  incelenir (belgeler `static/documents.py`, komutlar `static/scripts.py`; makro, PDF kodu, gizlenmiş program, tehlikeli komut). İçeriği eksiksiz
-  denetlenen resim, metin ve belgeler "Güvenli" olabilir. Komut dosyalarına yalnızca her satırı
+  incelenir (belgeler `static/documents.py`, komutlar `static/scripts.py`; makro, PDF kodu,
+  gizlenmiş program, tehlikeli komut). İçeriği eksiksiz denetlenen resim, metin ve belgeler "Güvenli" olabilir. Komut dosyalarına yalnızca her satırı
   zararsız olduğu bilinen basit dosyalarsa "Güvenli" denir.
 - ZIP arşivlerinin içindeki dosyalar bellekte tek tek incelenir ve en riskli sonuç gösterilir;
   şifreli, çok büyük veya iç içe geçmiş arşivlere "Güvenli" denmez.
-- API'ye yüklenen dosyanın kopyası analiz bitince silinir.
+- API'ye yüklenen dosyanın kopyası analiz bitince silinir. Sunucu varsayılan olarak yalnızca aynı
+  bilgisayardan bağlantı kabul eder; ağa açmak için API anahtarı zorunludur. Anahtar ve boyut, dosya
+  diske yazılmadan önce denetlenir; tarayıcıdan (`Origin` başlığıyla) gelen istekler reddedilir.
+- Sunucu düz HTTP kullanır. Güvenilmeyen bir ağda önüne HTTPS sağlayan bir vekil sunucu konmalıdır.
 - Yeterli kanıt yoksa sonuç **Belirsiz** olur. "Güvenli" kararı; yüksek önemli bulgu yoksa,
   model olasılığı güvenli eşiğinin altındaysa ve dosya incelenebiliyorsa verilir.
 - Model dosyayı zararlı buluyorsa ve en az iki farklı türde güçlü bulgu varsa (ör. fidye notu ve
-  yedek silme) "Şüpheli" sonucu **Yüksek Risk**'e yükseltilir.
+  yedek silme) "Şüpheli" sonucu **Yüksek Risk**'e yükseltilir. İki farklı türde güçlü bulgu varsa
+  sonuç, model ne derse desin "Şüpheli"nin altına inmez.
+- Güçlü bulgu yoksa model tek başına "Yüksek Risk" diyemez, en fazla "Şüpheli" der.
 
 ## Değerlendirme yöntemi
 
@@ -156,7 +234,6 @@ cd mobile; flutter run -d windows
 - **Ölçütler:** F1, kesinlik, duyarlılık, yanlış pozitif/negatif oranı, aile bazında
   tespit oranı, belirsiz oranı ve analiz süresi. Belirsiz sonuçlar ikili ölçütlerde
   temkinli olarak pozitif sayılır ve ayrıca raporlanır.
-- Hedef: görülmemiş Akira örneklerinde ≥ %85 F1.
 
 ## Geliştirme
 
@@ -165,4 +242,6 @@ pytest                    # testler (gerçek zararlı yazılım kullanılmaz)
 ruff check src tests      # lint
 ruff format src tests     # biçimlendirme
 mypy src                  # tip denetimi (strict)
+
+cd mobile; flutter test   # uygulama testleri
 ```

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import time
 import zipfile
 import zlib
 
@@ -150,3 +151,48 @@ def test_pipeline_explains_format_result(settings: Settings, tmp_path) -> None: 
     pipeline = AnalysisPipeline.from_settings(settings, with_agents=False)
     result = pipeline.analyze(str(doc), "model")  # type: ignore[arg-type]
     assert result.explanation.startswith("Tür: Komut dosyası.")
+
+
+# --------------------------------------------------------------------------- kilitleme denemeleri
+
+
+def _docx_part(name: str, body: bytes) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("[Content_Types].xml", b"<x/>")
+        zf.writestr(name, body)
+    return buf.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("name", "data"),
+    [
+        ("a.bat", b"del /s " * 60_000),
+        ("a.bat", b"certutil " * 60_000),
+        ("a.bat", b"set-mppreference " * 30_000),
+        ("a.bat", b"advfirewall " * 40_000),
+        ("a.docx", _docx_part("word/_rels/a.rels", b"<Relationship " * 40_000)),
+        ("a.docx", _docx_part("word/document.xml", b"<w:instrText " * 40_000)),
+    ],
+    ids=["del", "certutil", "mppreference", "advfirewall", "relationship", "instrtext"],
+)
+def test_crafted_repeats_do_not_stall_the_analyzer(name: str, data: bytes) -> None:
+    """Eski kurallar bu dosyalarda dakikalarca sürüyor ve sunucuyu kilitliyordu."""
+    start = time.perf_counter()
+    inspect_format(data, name)
+    assert time.perf_counter() - start < 5
+
+
+@pytest.mark.parametrize(
+    ("line", "found"),
+    [
+        ("del /s /q C:\\", True),
+        ("echo a & rmdir /q /s %USERPROFILE%", True),
+        ("del a.txt\n/s C:\\", False),  # parçalar aynı satırda değil
+        ("/s C:\\ del", False),  # sıra ters
+        ("del x\ndel /s C:\\", True),  # ilk satır tutmasa da sonraki satıra bakılır
+    ],
+)
+def test_destructive_rule_needs_order_on_one_line(line: str, found: bool) -> None:
+    ids = {f.id for f in inspect_format(line.encode(), "a.bat")[1]}
+    assert ("S-destructive_command" in ids) is found

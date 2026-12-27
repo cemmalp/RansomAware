@@ -169,11 +169,12 @@ def inspect_ooxml(
             remote = remote or any(
                 re.search(rb"TargetMode\s*=\s*[\"']External", tag, re.I)
                 and re.search(rb"/(?:attachedTemplate|oleObject|frame|subDocument)[\"']", tag, re.I)
-                for tag in re.findall(rb"<Relationship\b[^>]*>", content, re.I)
+                # "<" dışlanır: kapanmayan etiket tekrarları aramayı karesel uzatmasın.
+                for tag in re.findall(rb"<Relationship\b[^<>]*>", content, re.I)
             )
         else:
             dde = dde or bool(
-                re.search(rb"<(?:w:)?instrText[^>]*>\s*DDE(?:AUTO)?\b|<(?:x:)?ddeLink\b", content)
+                re.search(rb"<(?:w:)?instrText[^<>]*>\s*DDE(?:AUTO)?\b|<(?:x:)?ddeLink\b", content)
             )
     if remote:
         findings.append(

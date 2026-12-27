@@ -16,54 +16,88 @@ from ransomaware.static.common import make_finding
 # Metnin kurallarla taranan kısmı; bundan uzun dosyalar eksiksiz incelenmiş sayılmaz
 MAX_SCRIPT_CHARS = 2_000_000
 
-_SCRIPT_RULES: tuple[tuple[str, Severity, str, re.Pattern[str]], ...] = (
+
+def _re(pattern: str) -> re.Pattern[str]:
+    return re.compile(pattern, re.I)
+
+
+# Bir kural, aynı satırda sırayla geçmesi gereken parçalardan oluşur. Parçalar tek ifadede
+# ``a[^\n]*b`` diye birleştirilmez: "a" binlerce kez tekrarlanınca arama karesel uzar ve
+# hazırlanmış küçük bir dosya sunucuyu kilitleyebilir.
+Chain = tuple[re.Pattern[str], ...]
+
+_SCRIPT_RULES: tuple[tuple[str, Severity, str, tuple[Chain, ...]], ...] = (
     (
         "encoded_command",
         Severity.MEDIUM,
         "Komutlar okunmasın diye gizlenmiş",
-        re.compile(r"-e(?:nc|ncodedcommand)?\s+[a-z0-9+/=]{40,}|frombase64string", re.I),
+        ((_re(r"-e(?:nc|ncodedcommand)?\s+[a-z0-9+/=]{40,}|frombase64string"),),),
     ),
     (
         "security_tampering",
         Severity.HIGH,
         "Windows güvenlik korumasını kapatmaya çalışıyor",
-        re.compile(
-            r"set-mppreference[^\n]*(?:-disable|-exclusion)|disableantispyware"
-            r"|advfirewall[^\n]*state\s+off",
-            re.I,
+        (
+            (_re(r"disableantispyware"),),
+            (_re(r"set-mppreference"), _re(r"-disable|-exclusion")),
+            (_re(r"advfirewall"), _re(r"state\s+off")),
         ),
     ),
     (
         "destructive_command",
         Severity.HIGH,
         "Dosyaları topluca silen komut içeriyor",
-        re.compile(
-            r"\b(?:del|erase|rd|rmdir)\b[^\n]*/s[^\n]*(?:[a-z]:\\|%systemdrive%|%userprofile%)"
-            r"|\bformat\s+[a-z]:|\bcipher\s+/w",
-            re.I,
+        (
+            (_re(r"\bformat\s+[a-z]:|\bcipher\s+/w"),),
+            (
+                _re(r"\b(?:del|erase|rd|rmdir)\b"),
+                _re(r"/s"),
+                _re(r"[a-z]:\\|%systemdrive%|%userprofile%"),
+            ),
         ),
     ),
 )
 
+_DOWNLOAD: tuple[Chain, ...] = (
+    (_re(r"downloadstring|downloadfile|invoke-webrequest|\biwr\b|\bcurl\b|\bwget\b|bitsadmin"),),
+    (_re(r"certutil"), _re(r"urlcache")),
+)
+_EXECUTE: tuple[Chain, ...] = (
+    (_re(r"\biex\b|invoke-expression|start-process|\bstart\s|wscript\.shell|\|\s*(?:ba)?sh\b"),),
+)
 
-_DOWNLOAD = re.compile(
-    r"downloadstring|downloadfile|invoke-webrequest|\biwr\b|\bcurl\b|\bwget\b|bitsadmin"
-    r"|certutil[^\n]*urlcache",
-    re.I,
-)
-_EXECUTE = re.compile(
-    r"\biex\b|invoke-expression|start-process|\bstart\s|wscript\.shell|\|\s*(?:ba)?sh\b", re.I
-)
+
+def _found(text: str, chains: tuple[Chain, ...]) -> bool:
+    return any(_chain_found(text, chain) for chain in chains)
+
+
+def _chain_found(text: str, chain: Chain) -> bool:
+    """Parçalar aynı satırda sırayla geçiyor mu? Her satır parça başına bir kez okunur."""
+    first, *rest = chain
+    pos = 0
+    while m := first.search(text, pos):
+        line_end = text.find("\n", m.end())
+        line_end = len(text) if line_end == -1 else line_end
+        at = m.end()
+        for part in rest:
+            hit = part.search(text, at, line_end)
+            if hit is None:
+                break
+            at = hit.end()
+        else:
+            return True
+        pos = line_end
+    return False
 
 
 def command_findings(text: str) -> list[Finding]:
     text = text[:MAX_SCRIPT_CHARS]
     findings = [
         make_finding(key, severity, description)
-        for key, severity, description, pattern in _SCRIPT_RULES
-        if pattern.search(text)
+        for key, severity, description, chains in _SCRIPT_RULES
+        if _found(text, chains)
     ]
-    if _DOWNLOAD.search(text) and _EXECUTE.search(text):
+    if _found(text, _DOWNLOAD) and _found(text, _EXECUTE):
         findings.append(
             make_finding(
                 "download_execute", Severity.HIGH, "İnternetten dosya indirip çalıştırıyor"
