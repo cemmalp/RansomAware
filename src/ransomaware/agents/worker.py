@@ -11,7 +11,12 @@ from typing import Any
 
 import anthropic
 
-from ransomaware.agents.evidence_view import TOOL_DEFINITIONS, EvidenceTools, wrap_untrusted
+from ransomaware.agents.evidence_view import (
+    TOOL_DEFINITIONS,
+    EvidenceTools,
+    wrap_agent_message,
+    wrap_untrusted,
+)
 from ransomaware.agents.llm import AgentError, LLMConfig, create_message, parse_output
 from ransomaware.agents.prompts import WORKER_SCHEMA, WORKER_SYSTEM
 from ransomaware.domain import Evidence, WorkerAssessment
@@ -81,8 +86,8 @@ def _initial_prompt(evidence: Evidence, feedback: str | None) -> str:
     if feedback:
         parts += [
             "",
-            "The Supervisor reviewed your previous assessment and asks you to address this:",
-            feedback,
+            "The Supervisor reviewed your previous assessment and raised these points:",
+            wrap_agent_message(feedback),
         ]
     return "\n".join(parts)
 

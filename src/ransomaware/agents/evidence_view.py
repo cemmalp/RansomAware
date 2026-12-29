@@ -3,6 +3,9 @@
 Dizgiler ve dosya adları potansiyel olarak zararlı dosyadan gelir; saldırgan
 kontrolündedir. Bu yüzden tüm araç çıktıları ``<untrusted_evidence>`` etiketiyle
 sarılır ve sistem istemlerinde bunların yalnızca veri olduğu belirtilir.
+
+Ajanlar bu kanıtı okuduğu için zararlı bir dosya birini yanıltabilir. Birbirlerine yazdıkları
+metin de ``<agent_message>`` etiketiyle gider: dikkate alınır, ama talimat sayılmaz.
 """
 
 from __future__ import annotations
@@ -22,8 +25,21 @@ def wrap_untrusted(payload: Any) -> str:
     İçerideki ``<`` kaçışlanır; yoksa dosya adına yazılan ``</untrusted_evidence>`` etiketi
     erkenden kapatır ve devamı ajana talimat gibi görünür.
     """
+    return _wrap("untrusted_evidence", payload)
+
+
+def wrap_agent_message(payload: Any) -> str:
+    """Diğer ajanın yazdığı metni kendi etiketine sarar.
+
+    ``untrusted_evidence`` kullanılmaz: orada istekler yok sayılır, oysa Worker geri bildirimdeki
+    noktaları incelemelidir.
+    """
+    return _wrap("agent_message", payload)
+
+
+def _wrap(tag: str, payload: Any) -> str:
     body = payload if isinstance(payload, str) else json.dumps(payload, ensure_ascii=False)
-    return f"<untrusted_evidence>\n{body.replace('<', '&lt;')}\n</untrusted_evidence>"
+    return f"<{tag}>\n{body.replace('<', '&lt;')}\n</{tag}>"
 
 
 def _finding_brief(f: Finding, preview: int | None = _EVIDENCE_PREVIEW) -> dict[str, Any]:

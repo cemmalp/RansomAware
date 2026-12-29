@@ -215,6 +215,8 @@ hazırlanmıştır. `.gitignore` arşivleri ve `.exe` dosyalarını engellediği
 * Dosyadan çıkarılan dizgiler saldırgan kontrolündedir: araç çıktıları
   `<untrusted_evidence>` etiketiyle sarılır ve istemlerde yalnızca veri olarak işaretlenir. İçerik
   kaçışlanır; dosya adına yazılan bir kapanış etiketi bu sınırın dışına çıkamaz.
+* Ajanların birbirine yazdığı metin de `<agent_message>` etiketiyle gider: zararlı bir dosya ajanlardan
+  birini yanıltırsa, onun metni diğerine talimat olarak ulaşmaz. (Ajan deneyi bu etiketten önce yapıldı.)
 * Ajan döngüsü bilinçli olarak Messages API üzerinde yerel olarak çalışır: kanıt ve örnekler
   analiz makinesinden çıkmaz, tur sayısı deneyler için kesin olarak sınırlanır.
 

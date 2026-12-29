@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import anthropic
 
-from ransomaware.agents.evidence_view import evidence_digest
+from ransomaware.agents.evidence_view import evidence_digest, wrap_agent_message
 from ransomaware.agents.llm import LLMConfig, create_message, parse_output
 from ransomaware.agents.prompts import SUPERVISOR_SCHEMA, SUPERVISOR_SYSTEM
 from ransomaware.domain import Evidence, SupervisorReview, WorkerAssessment
@@ -27,9 +27,10 @@ class SupervisorAgent:
                 "Evidence:",
                 evidence_digest(evidence),
                 "Worker's assessment:",
-                assessment.model_dump_json(indent=2),
+                wrap_agent_message(assessment.model_dump_json(indent=2)),
                 (
-                    f"Automatic check: these cited ids do not exist in the evidence: {unknown}"
+                    "Automatic check: these cited ids do not exist in the evidence:\n"
+                    + wrap_agent_message(unknown)
                     if unknown
                     else "Automatic check: all cited finding ids exist."
                 ),

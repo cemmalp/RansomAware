@@ -1,4 +1,4 @@
-"""Kurallarla verilen kararların kullanıcıya gösterilen açıklamaları."""
+"""Ajan metni kullanılmadığında kullanıcıya gösterilen açıklamalar."""
 
 from __future__ import annotations
 
@@ -8,6 +8,15 @@ DEFAULT_UNCERTAIN = (
     "Bu dosya hakkında güvenilir bir karar verecek kadar kanıt bulunamadı. "
     "Kaynağından emin değilseniz dosyayı çalıştırmayın."
 )
+# Karar kuralları ajanın önerdiği seviyeyi değiştirdiyse gösterilir; ajanın metni eski
+# seviyeyi anlattığı için sonuçla çelişirdi (ör. "Şüpheli" sonucunda "dosya güvenli").
+CORRECTED = {
+    RiskLevel.UNCERTAIN: DEFAULT_UNCERTAIN,
+    RiskLevel.SUSPICIOUS: "Dosyada şüpheli işaretler bulundu, ancak fidye yazılımı olduğu kesin "
+    "değil. Kaynağından emin değilseniz dosyayı açmayın.",
+    RiskLevel.HIGH_RISK: "Birbirinden bağımsız güçlü işaretler bu dosyanın fidye yazılımı "
+    "olabileceğini gösteriyor. Dosyayı açmayın.",
+}
 # PE olmayan dosyalarda "belirsiz" sonucunun nedeni ve kullanıcının yapabileceği şey
 _FORMAT_UNCERTAIN = {
     FormatCategory.SCRIPT: "Tehlikeli bir komut bulunmadı, ancak bu tür dosyalar açıldığında "

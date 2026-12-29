@@ -35,7 +35,7 @@ from ransomaware.domain import (
     WorkerAssessment,
 )
 from ransomaware.dynamic import DynamicReportProvider, LocalReportStore
-from ransomaware.explanations import DEFAULT_UNCERTAIN, format_explanation
+from ransomaware.explanations import CORRECTED, DEFAULT_UNCERTAIN, format_explanation
 from ransomaware.features import vectorize
 from ransomaware.ingest import SampleResolver
 from ransomaware.log import get_logger
@@ -192,8 +192,9 @@ class AnalysisPipeline:
             notes.insert(
                 0, f"Önerilen '{d.proposed.label_tr}' kararı '{final.label_tr}' olarak düzeltildi."
             )
-            if final is RiskLevel.UNCERTAIN:
-                explanation = DEFAULT_UNCERTAIN
+            # Yalnızca modelle verilen açıklama bir seviye söylemez; olasılığı anlatır.
+            if d.worker is not None or final is RiskLevel.UNCERTAIN:
+                explanation = CORRECTED.get(final, DEFAULT_UNCERTAIN)
 
         return AnalysisResult(
             evidence=evidence,
@@ -248,9 +249,11 @@ class AnalysisPipeline:
             feedback = review.feedback_for_worker
 
         issues = "; ".join(review.issues) if review and review.issues else "uzlaşı sağlanamadı"
+        # Supervisor'ın metni kendi seviyesini anlatır; sonuç başkaysa kullanılmaz.
+        matches = review is not None and review.risk_level is RiskLevel.UNCERTAIN
         return _Decision(
             RiskLevel.UNCERTAIN,
-            review.user_explanation if review else DEFAULT_UNCERTAIN,
+            review.user_explanation if review and matches else DEFAULT_UNCERTAIN,
             w,
             review,
             rounds=rnd,
