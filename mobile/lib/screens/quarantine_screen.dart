@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../format.dart';
 import '../quarantine.dart';
 import '../widgets/confirm_dialog.dart';
+import '../widgets/layout.dart';
 import '../widgets/risk_style.dart';
 
 Future<void> openQuarantine(BuildContext context, QuarantineStore store) =>
@@ -96,51 +97,56 @@ class _QuarantineScreenState extends State<QuarantineScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Karantina')),
       body: SafeArea(
-        child: _loadError != null
-            ? Center(child: Text(_loadError!))
-            : items == null
-            ? const Center(child: CircularProgressIndicator())
-            : items.isEmpty
-            ? const Center(child: Text('Karantinada dosya yok'))
-            : ListView.separated(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                itemCount: items.length,
-                separatorBuilder: (_, _) => const Divider(height: 1),
-                itemBuilder: (context, i) => _tile(items[i]),
-              ),
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            PageWidth(
+              child: _loadError != null
+                  ? ErrorNote(_loadError!)
+                  : items == null
+                  ? const LinearProgressIndicator(minHeight: 2)
+                  : items.isEmpty
+                  ? const Panel(
+                      child: EmptyNote(
+                        title: 'Karantinada dosya yok',
+                        text:
+                            'Karantinaya aldığınız riskli dosyalar burada açılamayacak '
+                            'biçimde saklanır.',
+                      ),
+                    )
+                  : PanelList(children: [for (final i in items) _tile(i)]),
+            ),
+          ],
+        ),
       ),
     );
   }
 
-  Widget _tile(QuarantineItem item) {
-    final style = RiskStyle.of(item.level);
-    return ListTile(
-      leading: CircleAvatar(
-        backgroundColor: style.color,
-        child: Icon(style.icon, color: Colors.white),
-      ),
-      title: Text(item.fileName, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: Text(
-        '${item.level.label} · ${formatSize(item.size)} · '
-        '${formatDateTime(item.quarantinedAt)}\n${item.originalPath}',
-        maxLines: 3,
-        overflow: TextOverflow.ellipsis,
-      ),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          IconButton(
-            tooltip: 'Geri yükle',
-            icon: const Icon(Icons.restore),
-            onPressed: _busy ? null : () => _restore(item),
-          ),
-          IconButton(
-            tooltip: 'Kalıcı sil',
-            icon: const Icon(Icons.delete_forever_outlined),
-            onPressed: _busy ? null : () => _delete(item),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget _tile(QuarantineItem item) => ListTile(
+    contentPadding: const EdgeInsets.only(left: 16, right: 4),
+    title: Text(item.fileName, maxLines: 1, overflow: TextOverflow.ellipsis),
+    subtitle: Text(
+      '${formatSize(item.size)} · ${formatDateTime(item.quarantinedAt)}\n'
+      '${item.originalPath}',
+      maxLines: 3,
+      overflow: TextOverflow.ellipsis,
+    ),
+    trailing: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Tag.risk(context, item.level),
+        const SizedBox(width: 4),
+        IconButton(
+          tooltip: 'Geri yükle',
+          icon: const Icon(Icons.restore),
+          onPressed: _busy ? null : () => _restore(item),
+        ),
+        IconButton(
+          tooltip: 'Kalıcı sil',
+          icon: const Icon(Icons.delete_outline),
+          onPressed: _busy ? null : () => _delete(item),
+        ),
+      ],
+    ),
+  );
 }

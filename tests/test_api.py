@@ -19,7 +19,7 @@ from ransomaware.evidence_store import EvidenceStore
 from ransomaware.ingest import SampleResolver
 from ransomaware.pipeline import AnalysisPipeline
 from ransomaware.static import StaticAnalyzer
-from tests.conftest import make_evidence
+from tests.conftest import make_evidence, sign_in
 
 PAYLOAD = b"sentetik test icerigi, PE degil"
 
@@ -38,7 +38,7 @@ def _client(settings: Settings, *, agents_fail: bool = False) -> TestClient:
             reports=LocalReportStore(settings.reports_dir),
         )
 
-    return TestClient(create_app(settings, factory), base_url=LOCAL)
+    return TestClient(create_app(settings, factory), base_url=LOCAL, headers=sign_in(settings))
 
 
 def _upload(client: TestClient, data: bytes = PAYLOAD, **kw: str):  # type: ignore[no-untyped-def]
@@ -133,7 +133,7 @@ def test_missing_credentials_fall_back_to_local_scan(
         "ransomaware.agents.llm.anthropic.Anthropic",
         lambda: SimpleNamespace(api_key=None, auth_token=None, credentials=None),
     )
-    client = TestClient(create_app(settings), base_url=LOCAL)
+    client = TestClient(create_app(settings), base_url=LOCAL, headers=sign_in(settings))
     r = client.post("/v1/analyze", params={"mode": "dual"}, files={"file": ("x.exe", PAYLOAD)})
     assert r.status_code == 200
     assert any("ajan" in n for n in r.json()["notes"])
@@ -202,7 +202,7 @@ def _chat_client(settings: Settings, agent: _FakeChat | None = None, *, off: boo
         )
 
     app = create_app(settings, factory, chat_factory=chat_factory)
-    return TestClient(app, base_url=LOCAL)
+    return TestClient(app, base_url=LOCAL, headers=sign_in(settings))
 
 
 def _ask(client: TestClient, sha: str, *questions: str):  # type: ignore[no-untyped-def]
@@ -311,29 +311,36 @@ def _call_raw(app: Any, headers: dict[str, str], chunks: int) -> tuple[int, int]
     return status, read
 
 
+def _raw_session(settings: Settings) -> dict[str, str]:
+    return {k.lower(): v for k, v in sign_in(settings).items()}
+
+
 def test_upload_without_key_is_never_parsed(
     settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     keyed = settings.model_copy(update={"api_key": SecretStr("test-anahtar")})
-    app = create_app(keyed)
 
     def fail(*_: object, **__: object) -> None:
-        raise AssertionError("gövde anahtar denetiminden önce ayrıştırıldı")
+        raise AssertionError("gövde anahtar ve oturum denetiminden önce ayrıştırıldı")
 
     monkeypatch.setattr("starlette.requests.MultiPartParser", fail)
-    assert _call_raw(app, {}, chunks=20)[0] == 401
+    assert _call_raw(create_app(keyed), {}, chunks=20)[0] == 401
+    assert _call_raw(create_app(settings), {}, chunks=20)[0] == 401  # giriş yapılmamış
+    forged = {"authorization": "Bearer uydurma"}
+    assert _call_raw(create_app(settings), forged, chunks=20)[0] == 401
 
 
 def test_chunked_upload_stops_at_the_limit(settings: Settings) -> None:
     small = settings.model_copy(update={"max_file_bytes": 200_000})
-    status, read = _call_raw(create_app(small), {}, chunks=1000)
+    status, read = _call_raw(create_app(small), _raw_session(small), chunks=1000)
     assert status == 413
     assert read < 10  # kalan yaklaşık 990 parça okunmaz
 
 
 def test_declared_size_over_limit_is_rejected(settings: Settings) -> None:
     small = settings.model_copy(update={"max_file_bytes": 8})
-    assert _call_raw(create_app(small), {"content-length": "999999"}, chunks=2)[0] == 413
+    headers = {**_raw_session(small), "content-length": "999999"}
+    assert _call_raw(create_app(small), headers, chunks=2)[0] == 413
 
 
 def test_empty_key_in_environment_means_no_key(monkeypatch: pytest.MonkeyPatch) -> None:

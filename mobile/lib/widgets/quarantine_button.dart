@@ -5,10 +5,6 @@ import '../quarantine.dart';
 import '../screens/quarantine_screen.dart';
 import 'confirm_dialog.dart';
 
-/// Karantina yalnızca riskli sonuçlarda önerilir.
-bool canQuarantine(RiskLevel level) =>
-    level == RiskLevel.highRisk || level == RiskLevel.suspicious;
-
 /// "Karantinaya al" düğmesi; onay ister, sonra durumu gösterir.
 class QuarantineButton extends StatefulWidget {
   const QuarantineButton({
@@ -68,26 +64,25 @@ class _QuarantineButtonState extends State<QuarantineButton> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     if (_done) {
-      return Card(
-        margin: EdgeInsets.zero,
-        child: ListTile(
-          leading: const Icon(Icons.inventory_2_outlined),
-          title: const Text('Dosya karantinada'),
-          subtitle: const Text('Artık açılamaz.'),
-          trailing: TextButton(
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Flexible(child: Text('Dosya karantinada, artık açılamaz.')),
+          const SizedBox(width: 8),
+          TextButton(
             onPressed: () => openQuarantine(context, widget.store),
             child: const Text('Karantinayı aç'),
           ),
-        ),
+        ],
       );
     }
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        FilledButton.icon(
+        FilledButton(
           onPressed: _busy || !widget.enabled ? null : _run,
-          icon: const Icon(Icons.inventory_2_outlined),
-          label: Text(_busy ? 'Karantinaya alınıyor…' : 'Karantinaya al'),
+          child: Text(_busy ? 'Karantinaya alınıyor…' : 'Karantinaya al'),
         ),
         if (_error != null) ...[
           const SizedBox(height: 4),

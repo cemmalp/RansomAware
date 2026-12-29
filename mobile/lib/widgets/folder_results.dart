@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../api/models.dart';
+import 'layout.dart';
 import 'risk_style.dart';
 
 /// Klasör sonucundaki risk seviyelerinin sayıları; canlı taramada ve geçmişte ortaktır.
@@ -19,26 +20,39 @@ class RiskSummary extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: [
-        for (final level in order)
-          Chip(
-            avatar: Icon(
-              RiskStyle.of(level).icon,
-              color: Colors.white,
-              size: 18,
+    final theme = Theme.of(context);
+    Widget cell(String label, int value, Color color) => Expanded(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '$value',
+              style: theme.textTheme.headlineSmall?.copyWith(
+                // Sıfır olan sayı dikkat çekmesin.
+                color: value == 0 ? theme.hintColor : color,
+              ),
             ),
-            backgroundColor: RiskStyle.of(level).color,
-            side: BorderSide.none,
-            label: Text(
-              '${level.label}: ${count(level)}',
-              style: const TextStyle(color: Colors.white),
+            Text(
+              label,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall,
             ),
-          ),
-        if (errorCount > 0) Chip(label: Text('Taranamadı: $errorCount')),
-      ],
+          ],
+        ),
+      ),
+    );
+    return Panel(
+      child: Row(
+        children: [
+          for (final level in order)
+            cell(level.label, count(level), RiskStyle.of(level).color(context)),
+          if (errorCount > 0)
+            cell('Taranamadı', errorCount, theme.colorScheme.onSurface),
+        ],
+      ),
     );
   }
 }
@@ -50,25 +64,27 @@ class FolderFileTile extends StatelessWidget {
     required this.path,
     this.level,
     this.error,
+    this.quarantined = false,
     this.onTap,
   });
 
   final String path;
   final RiskLevel? level;
   final String? error;
+  final bool quarantined;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final level = this.level;
-    final style = level == null ? null : RiskStyle.of(level);
     return ListTile(
-      leading: Icon(
-        style?.icon ?? Icons.error_outline,
-        color: style?.color ?? Theme.of(context).hintColor,
-      ),
       title: Text(path, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: Text(level?.label ?? error ?? 'Taranamadı'),
+      subtitle: quarantined
+          ? const Text('Karantinada')
+          : level == null
+          ? Text(error ?? 'Taranamadı')
+          : null,
+      trailing: level == null ? null : Tag.risk(context, level),
       onTap: onTap,
     );
   }

@@ -32,11 +32,20 @@ Fidye yazılımları çoğunlukla e-posta ekleri, mesajlaşma uygulamaları ve i
 
   Puan bir olasılık değildir; model sonucu ile güçlü bulgulardan hesaplanır ve kararı değiştirmez.
 - **Sohbet asistanı:** Kullanıcı taranan dosyanın sonucunu sade dille sorabilir (Claude API anahtarı gerekir).
-- **Karantina (Windows):** Riskli dosya açılamayacak biçimde saklanır, istenirse geri yüklenir.
+- **Karantina (Windows):** Riskli dosya açılamayacak biçimde saklanır, istenirse geri yüklenir. Klasör
+  özetindeki tek düğmeyle riskli dosyaların hepsi alınabilir.
+- **Önceki taramayla karşılaştırma:** Aynı klasör yeniden taranınca özet "3 yeni dosya, 1 yeni risk"
+  gibi farkları listeler. Klasör, yolunun özetiyle (SHA-256) tanınır; yolun kendisi saklanmaz.
 - **Paylaşarak tarama (Android):** Başka bir uygulamadan gelen dosya "Paylaş" menüsüyle kontrol edilir.
-- **Geçmiş:** Önceki sonuçlar gerekçeleriyle birlikte cihazda saklanır.
-- **İndirilenleri izleme ve tuzak dosyalar (Windows):** Yeni inen riskli dosyada veya tuzak dosyalar
-  değiştiğinde uyarı verilir.
+- **Kullanıcı hesapları:** Uygulamaya kullanıcı adı ve parolayla girilir. Geçmiş hesaba bağlıdır; her
+  kullanıcı yalnızca kendi taramalarını görür.
+- **Klasör özeti:** Tarama bitince güvenlik puanı, dosya sayıları ve klasörün güvenli görünüp
+  görünmediği tek sayfada gösterilir. Tek bir riskli dosya klasörü riskli yapar.
+- **Sağ tık menüsü (Windows):** Ayarlar'dan açılınca dosya ve klasörlerin sağ tık menüsüne
+  "RansomAware ile tara" eklenir; dosya hemen taranır, klasör tarama ekranında açılır.
+- **Auto Watch (Windows):** Sağ üstteki anahtar açıkken İndirilenler klasörüne gelen dosyalar
+  kendiliğinden incelenir, riskliyse bildirim gelir. Sonuçlar "İndirme geçmişi" ekranındadır.
+- **Tuzak dosyalar (Windows):** Gizli tuzak dosyalar değişirse uyarı verilir.
 
 ## Sonuçlar
 
@@ -113,9 +122,10 @@ Kullanıcı (dosya yolu / URL)
 | `pipeline.py` | Uçtan uca analiz hattı (`model` / `single` / `dual`) |
 | `experiment.py` | Tek ajan / iki ajan karşılaştırması |
 | `watch.py`, `notify.py` | İndirilenler klasörünü izleme ve Windows bildirimleri |
+| `accounts.py` | Kullanıcı hesapları, oturumlar ve geçmiş (SQLite) |
 | `canary.py` | Tuzak dosyalar: şifreleme başlarsa uyarı |
-| `api/`, `details.py` | Uygulamanın kullandığı HTTP API (analiz, sohbet, güvenlik) ve teknik ayrıntılar |
-| `cli.py`, `cli_ml.py`, `cli_sources.py`, `cli_canary.py` | Komut satırı |
+| `api/`, `details.py` | Uygulamanın kullandığı HTTP API (giriş, analiz, geçmiş, sohbet, güvenlik) ve teknik ayrıntılar |
+| `cli.py`, `cli_ml.py`, `cli_sources.py`, `cli_canary.py`, `cli_users.py` | Komut satırı |
 | `mobile/` (kök dizinde) | Flutter uygulaması |
 
 ## Kurulum
@@ -167,10 +177,15 @@ ransomaware canary place --folder D:\Belgeler
 ransomaware canary watch
 ransomaware canary remove
 
-# Uygulama: önce sunucu, sonra Flutter istemcisi
+# Uygulama: önce hesap, sonra sunucu ve Flutter istemcisi
+ransomaware users demo            # 3 örnek kullanıcı
+ransomaware users add ali         # kendi hesabınız; parola sorulur
 ransomaware serve
 cd mobile; flutter run -d windows
 ```
+
+Örnek kullanıcıların adları ve parolaları `demo/kullanicilar.json` dosyasındadır. Parolaları herkese
+açık olduğu için yalnızca yerel sunucuda çalışırlar; ağa açık sunucuda giriş yapamazlar.
 
 ### Demo dosyaları
 
@@ -211,11 +226,20 @@ hazırlanmıştır. `.gitignore` arşivleri ve `.exe` dosyalarını engellediği
   incelenir (belgeler `static/documents.py`, komutlar `static/scripts.py`; makro, PDF kodu,
   gizlenmiş program, tehlikeli komut). İçeriği eksiksiz denetlenen resim, metin ve belgeler "Güvenli" olabilir. Komut dosyalarına yalnızca her satırı
   zararsız olduğu bilinen basit dosyalarsa "Güvenli" denir.
+- Python ve modern JavaScript kodunun ne yapabildiğine bakılır (`static/code.py`). Şifreleme, dosyaları
+  bulup değiştirme, program çalıştırma veya gizlenmiş kod yoksa "Güvenli", varsa "Belirsiz" olur. Her
+  dosya tek başına incelenir; temiz bir dosya yanındaki başka bir dosyayı çağırabilir.
+- `.git` klasöründeki kayıtlar adına göre değil, SHA-1 özeti doğrulanarak tanınır (`static/git_data.py`).
 - ZIP arşivlerinin içindeki dosyalar bellekte tek tek incelenir ve en riskli sonuç gösterilir;
   şifreli, çok büyük veya iç içe geçmiş arşivlere "Güvenli" denmez.
 - API'ye yüklenen dosyanın kopyası analiz bitince silinir. Sunucu varsayılan olarak yalnızca aynı
   bilgisayardan bağlantı kabul eder; ağa açmak için API anahtarı zorunludur. Anahtar ve boyut, dosya
   diske yazılmadan önce denetlenir; tarayıcıdan (`Origin` başlığıyla) gelen istekler reddedilir.
+- Sunucu durumu ve giriş dışındaki her istek oturum ister; oturum da dosya alınmadan önce denetlenir.
+  Parolalar scrypt ile, oturum anahtarları yalnızca özetleriyle saklanır. Art arda 5 yanlış denemede o
+  kullanıcı adı 30 saniye kilitlenir. Hesaplar `~/.ransomaware/accounts.db` dosyasındadır.
+- Auto Watch yalnızca yerel sunucuda açılabilir; ağdaki başka bir cihaz bu bilgisayarın
+  İndirilenler klasörünü izletemez.
 - Sunucu düz HTTP kullanır. Güvenilmeyen bir ağda önüne HTTPS sağlayan bir vekil sunucu konmalıdır.
 - Yeterli kanıt yoksa sonuç **Belirsiz** olur. "Güvenli" kararı; yüksek önemli bulgu yoksa,
   model olasılığı güvenli eşiğinin altındaysa ve dosya incelenebiliyorsa verilir.

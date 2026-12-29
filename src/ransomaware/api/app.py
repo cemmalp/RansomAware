@@ -4,16 +4,25 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import FastAPI, File, Path, UploadFile
+from fastapi import FastAPI, File, Path, Query, UploadFile
 
+from ransomaware.accounts import AccountStore, HistoryKind
+from ransomaware.api.accounts import AccountService, CurrentSession
 from ransomaware.api.analysis import AnalysisService, PipelineFactory
 from ransomaware.api.chat import ChatFactory, ChatService
+from ransomaware.api.downloads import DownloadGuard
 from ransomaware.api.schemas import (
     SHA256_PATTERN,
     AnalysisOut,
     ChatIn,
     ChatOut,
+    DownloadGuardIn,
+    DownloadGuardOut,
     HealthOut,
+    HistoryIn,
+    HistoryItemOut,
+    LoginIn,
+    LoginOut,
     ModeQuery,
 )
 from ransomaware.api.security import Gatekeeper
@@ -21,6 +30,8 @@ from ransomaware.config import Settings
 from ransomaware.domain import AnalysisMode
 
 API_VERSION = "1"
+
+HistoryKinds = Annotated[list[HistoryKind], Query(alias="kind", min_length=1)]
 # multipart sınırları ve form alanları için boyut payı
 _MULTIPART_OVERHEAD = 64 * 1024
 
@@ -31,10 +42,14 @@ def create_app(
     *,
     local_only: bool = True,
     chat_factory: ChatFactory | None = None,
+    download_guard: DownloadGuard | None = None,
 ) -> FastAPI:
     """``local_only=False`` yalnızca yerel ağa açılırken (API anahtarıyla) kullanılır."""
     analysis = AnalysisService(settings, pipeline_factory)
     chat_service = ChatService(settings, analysis.find_evidence, chat_factory)
+    store = AccountStore(settings.accounts_db, allow_demo=local_only)
+    accounts = AccountService(store)
+    guard = download_guard or DownloadGuard(analysis.local_pipeline, store, allowed=local_only)
 
     app = FastAPI(
         title="RansomAware API",
@@ -48,6 +63,7 @@ def create_app(
         Gatekeeper,
         api_key=settings.api_key,
         local_only=local_only,
+        session=store.session,
         max_body=settings.max_file_bytes + _MULTIPART_OVERHEAD,
     )
 
@@ -77,5 +93,38 @@ def create_app(
     @app.post("/v1/chat")
     def chat(body: ChatIn) -> ChatOut:
         return chat_service.reply(body)
+
+    @app.get("/v1/downloads")
+    def downloads() -> DownloadGuardOut:
+        return guard.status()
+
+    @app.post("/v1/downloads")
+    def switch_downloads(body: DownloadGuardIn, session: CurrentSession) -> DownloadGuardOut:
+        return guard.switch(body.enabled, session)
+
+    @app.post("/v1/login")
+    def login(body: LoginIn) -> LoginOut:
+        return accounts.login(body)
+
+    @app.post("/v1/logout", status_code=204)
+    def logout(session: CurrentSession) -> None:
+        guard.session_closed(session)
+        store.logout(session)
+
+    @app.get("/v1/history")
+    def history(session: CurrentSession, kinds: HistoryKinds) -> list[HistoryItemOut]:
+        return accounts.history(session, kinds)
+
+    @app.post("/v1/history", status_code=201)
+    def add_history(body: HistoryIn, session: CurrentSession) -> dict[str, int]:
+        return {"id": accounts.add(session, body)}
+
+    @app.delete("/v1/history", status_code=204)
+    def clear_history(session: CurrentSession, kinds: HistoryKinds) -> None:
+        accounts.clear(session, kinds)
+
+    @app.delete("/v1/history/{item_id}", status_code=204)
+    def remove_history(item_id: int, session: CurrentSession) -> None:
+        accounts.remove(session, item_id)
 
     return app

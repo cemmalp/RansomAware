@@ -33,6 +33,9 @@ class Settings(BaseSettings):
     # Tuzak dosyaların yer ve özet kaydı; proje klasöründen bağımsız, kullanıcıya özel
     canary_manifest: Path = Path.home() / ".ransomaware" / "canaries.json"
 
+    # Uygulama hesapları, oturumlar ve geçmiş; kullanıcıya özel
+    accounts_db: Path = Path.home() / ".ransomaware" / "accounts.db"
+
     # --- Girdi güvenliği ----------------------------------------------------
     max_file_bytes: int = Field(default=256 * 1024 * 1024, gt=0)
     download_timeout_s: float = Field(default=30.0, gt=0)

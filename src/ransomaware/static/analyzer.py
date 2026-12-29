@@ -13,13 +13,14 @@ import pefile
 from ransomaware.domain import Finding, FormatCategory, SectionInfo, Severity, StaticReport
 from ransomaware.log import get_logger
 from ransomaware.static.formats import inspect_format, name_findings
-from ransomaware.static.indicators import CATEGORIES, PACKED_SECTION_ENTROPY
+from ransomaware.static.indicators import CATEGORIES, CATEGORY_BY_KEY, PACKED_SECTION_ENTROPY
 
 log = get_logger(__name__)
 
 _ASCII_RE = re.compile(rb"[\x20-\x7e]{5,}")
 _UTF16_RE = re.compile(rb"(?:[\x20-\x7e]\x00){5,}")
 _MAX_STRINGS = 50_000
+_TOPIC_WORDS = re.compile(r"ransoma?ware|readme\.txt")
 _MAX_MATCHES_PER_CATEGORY = 20
 
 _IMAGE_SCN_MEM_EXECUTE = 0x20000000
@@ -83,6 +84,8 @@ class StaticAnalyzer:
             counts, matches = _match_indicators(imports=[], strings=strings)
             file_format, format_findings = inspect_format(data, name)
             findings = _build_findings(counts, matches, sections=[], has_signature=False)
+            if _only_mentions_ransomware(strings):
+                findings = [f for f in findings if f.category != "ransom_note"]
             if file_format.category in {FormatCategory.PASSIVE, FormatCategory.DOCUMENT}:
                 # Bu türlerde göstergeler yalnızca metin olarak geçer, komut olarak çalışmaz.
                 findings = [f.model_copy(update={"severity": Severity.INFO}) for f in findings]
@@ -171,6 +174,16 @@ def _match_indicators(
         if unique:
             matches[cat.key] = unique[:_MAX_MATCHES_PER_CATEGORY]
     return counts, matches
+
+
+def _only_mentions_ransomware(strings: list[str]) -> bool:
+    """Metinde yalnızca konu adı ("ransomware") veya README.txt geçiyor; bunlar fidye notu değildir.
+
+    Windows programlarında kullanılmaz: model bu göstergenin ham sayısıyla eğitildi.
+    """
+    needles = CATEGORY_BY_KEY["ransom_note"].strings
+    rest = (_TOPIC_WORDS.sub(" ", s.lower()) for s in strings)
+    return not any(n in s for s in rest for n in needles)
 
 
 def _build_findings(

@@ -66,6 +66,10 @@ class AnalysisService:
         sha = sha256.lower()
         return self._recent.get(sha) or self._known.get(sha)
 
+    def local_pipeline(self) -> AnalysisPipeline:
+        """Ajansız analiz hattı; model yalnızca bir kez yüklenir."""
+        return self._pipeline_for(AnalysisMode.MODEL_ONLY)[0]
+
     def _pipeline_for(self, mode: AnalysisMode) -> tuple[AnalysisPipeline, AnalysisMode, list[str]]:
         """Ajanlar kullanılamıyorsa ayrıntılı tarama model ve teknik incelemeyle sürer."""
         with_agents = mode is not AnalysisMode.MODEL_ONLY

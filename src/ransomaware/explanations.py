@@ -30,6 +30,11 @@ def format_explanation(evidence: Evidence, level: RiskLevel) -> str:
         why = _archive_reason(evidence.archive, level)
     elif level is RiskLevel.UNCERTAIN:
         why = _FORMAT_UNCERTAIN.get(fmt.category, DEFAULT_UNCERTAIN)
+    elif level is RiskLevel.SAFE and fmt.category is FormatCategory.SCRIPT:
+        why = (
+            "Kod incelendi; dosyaları şifreleyen veya topluca değiştiren, başka program çalıştıran "
+            "ya da kendini gizleyen bir bölüm bulunmadı."
+        )
     elif level is RiskLevel.SAFE:
         why = "İçinde gizli program veya açılınca kendiliğinden çalışan içerik bulunmadı."
     else:

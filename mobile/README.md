@@ -1,17 +1,21 @@
 # RansomAware uygulaması
 
 Flutter istemcisi: dosyayı veya klasörü analiz sunucusuna gönderir, sonucu gerekçesiyle gösterir
-ve geçmişte saklar. Dosya cihazda açılmaz veya çalıştırılmaz.
+ve hesabın geçmişine yazar. Dosya cihazda açılmaz veya çalıştırılmaz.
 
 | Yol | Sorumluluk |
 |---|---|
 | `lib/api/` | Sunucu istemcisi ve yanıt modelleri |
-| `lib/screens/` | Ana ekran, klasör taraması, geçmiş, sohbet, karantina |
+| `lib/theme.dart` | Renkler, yazı boyutları ve ortak bileşen biçimleri |
+| `lib/screens/` | Giriş, ana ekran, klasör taraması, geçmiş, sohbet, karantina |
 | `lib/widgets/` | Ortak görsel parçalar |
 | `lib/file_scan.dart` | Tek dosya taramasının durumu |
 | `lib/folder_scan.dart` | Klasörü listeleme ve sırayla tarama |
 | `lib/quarantine.dart` | Riskli dosyayı açılamaz halde saklama (Windows) |
-| `lib/history.dart`, `lib/settings.dart` | Cihazda saklanan geçmiş ve ayarlar |
+| `lib/share.dart`, `lib/context_menu.dart` | Android paylaş menüsü ve Windows sağ tık menüsü |
+| `lib/folder_summary.dart`, `lib/folder_comparison.dart` | Klasörün kararı, puanı ve önceki taramayla farkı |
+| `lib/history.dart` | Sunucuda hesaba bağlı saklanan geçmiş |
+| `lib/settings.dart` | Cihazda saklanan sunucu ayarları ve oturum |
 
 ```powershell
 flutter pub get
@@ -19,4 +23,4 @@ flutter test
 flutter run -d windows      # önce sunucu: ransomaware serve
 ```
 
-Klasör taraması şimdilik yalnızca Windows'ta çalışır.
+Klasör taraması, karantina ve Auto Watch şimdilik yalnızca Windows'ta çalışır.

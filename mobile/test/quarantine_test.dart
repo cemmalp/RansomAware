@@ -160,7 +160,7 @@ void main() {
     await tap(find.text('Karantinaya al'));
     await tap(find.text('Karantinaya al').last);
     expect(file.existsSync(), isFalse);
-    expect(find.text('Dosya karantinada'), findsOneWidget);
+    expect(find.textContaining('Dosya karantinada'), findsOneWidget);
     expect(find.text('Ayrıntılı tara'), findsNothing);
 
     await tap(find.text('Karantinayı aç'));

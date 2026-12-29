@@ -57,3 +57,17 @@ def test_real_benign_pe() -> None:
     assert tuple(feats) == FEATURE_NAMES
     assert feats["is_pe"] == 1.0
     assert feats["has_dynamic"] == 0.0
+
+
+@pytest.mark.parametrize(
+    ("line", "is_note"),
+    [
+        (b"from ransomaware.log import get_logger  # D:\\RansomAware", False),
+        (b"open('README.txt')  # ransomware sample list", False),
+        (b"ransomware ransomware pay the ransom now", True),
+        (b"ransomware: all your files are encrypted", True),
+    ],
+)
+def test_topic_word_alone_is_not_a_ransom_note(line: bytes, is_note: bool) -> None:
+    findings = StaticAnalyzer().analyze_bytes(line, "0" * 64, "a.py").findings
+    assert any(f.category == "ransom_note" for f in findings) is is_note

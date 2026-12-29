@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../api/client.dart';
 import '../api/models.dart';
+import '../widgets/layout.dart';
 import '../widgets/risk_style.dart';
 
 /// Taranmış bir dosya hakkında asistanla sohbet.
@@ -99,118 +100,112 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final style = RiskStyle.of(widget.result.riskLevel);
     final outOfQuestions = _remaining == 0;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Dosyayı sor'),
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(28),
-          child: Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(style.icon, color: style.color, size: 18),
-                const SizedBox(width: 6),
-                Flexible(
-                  child: Text(
-                    '${widget.result.riskLevel.label} · ${widget.result.fileName}',
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ],
+        title: Row(
+          children: [
+            Flexible(
+              child: Text(
+                widget.result.fileName,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
-          ),
+            const SizedBox(width: 10),
+            Tag.risk(context, widget.result.riskLevel),
+          ],
         ),
       ),
-      body: SafeArea(
-        child: Column(
-          children: [
-            Expanded(
-              child: ListView(
-                controller: _scroll,
-                padding: const EdgeInsets.all(16),
-                children: [
-                  Text(
-                    'Asistan bu dosyanın tarama kanıtına bakarak cevap verir. '
-                    'Kararı değiştiremez; yalnızca açıklar.',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.hintColor,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  if (_messages.isEmpty)
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        for (final s in ChatScreen.suggestions)
-                          ActionChip(
-                            label: Text(s),
-                            onPressed: _busy ? null : () => _send(s),
-                          ),
-                      ],
-                    ),
-                  for (final m in _messages) _Bubble(message: m),
-                  if (_busy)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 8),
-                      child: Text('Asistan yazıyor…'),
-                    ),
-                  if (_error != null)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      child: Text(
-                        _error!,
-                        style: TextStyle(color: theme.colorScheme.error),
+      body: PageWidth(
+        maxWidth: 720,
+        child: SafeArea(
+          child: Column(
+            children: [
+              Expanded(
+                child: ListView(
+                  controller: _scroll,
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    Text(
+                      'Asistan bu dosyanın tarama kanıtına bakarak cevap verir. '
+                      'Kararı değiştiremez; yalnızca açıklar.',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.hintColor,
                       ),
                     ),
-                ],
-              ),
-            ),
-            if (_remaining != null)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Text(
-                  outOfQuestions
-                      ? 'Bu dosya için soru hakkınız doldu.'
-                      : 'Kalan soru hakkı: $_remaining',
-                  style: theme.textTheme.bodySmall,
+                    const SizedBox(height: 12),
+                    if (_messages.isEmpty)
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final s in ChatScreen.suggestions)
+                            OutlinedButton(
+                              onPressed: _busy ? null : () => _send(s),
+                              child: Text(s),
+                            ),
+                        ],
+                      ),
+                    for (final m in _messages) _Bubble(message: m),
+                    if (_busy)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 8),
+                        child: Text('Asistan yazıyor…'),
+                      ),
+                    if (_error != null)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        child: Text(
+                          _error!,
+                          style: TextStyle(color: theme.colorScheme.error),
+                        ),
+                      ),
+                  ],
                 ),
               ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _input,
-                      enabled: !_busy && !outOfQuestions,
-                      maxLength: _maxChars,
-                      minLines: 1,
-                      maxLines: 4,
-                      textInputAction: TextInputAction.send,
-                      onSubmitted: _send,
-                      decoration: const InputDecoration(
-                        hintText: 'Sorunuzu yazın',
-                        counterText: '',
-                        border: OutlineInputBorder(),
+              if (_remaining != null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Text(
+                    outOfQuestions
+                        ? 'Bu dosya için soru hakkınız doldu.'
+                        : 'Kalan soru hakkı: $_remaining',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 12, 16),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _input,
+                        enabled: !_busy && !outOfQuestions,
+                        maxLength: _maxChars,
+                        minLines: 1,
+                        maxLines: 4,
+                        textInputAction: TextInputAction.send,
+                        onSubmitted: _send,
+                        decoration: const InputDecoration(
+                          hintText: 'Sorunuzu yazın',
+                          counterText: '',
+                        ),
                       ),
                     ),
-                  ),
-                  IconButton(
-                    tooltip: 'Gönder',
-                    icon: const Icon(Icons.send),
-                    onPressed: _busy || outOfQuestions
-                        ? null
-                        : () => _send(_input.text),
-                  ),
-                ],
+                    const SizedBox(width: 4),
+                    IconButton(
+                      tooltip: 'Gönder',
+                      icon: const Icon(Icons.arrow_upward),
+                      onPressed: _busy || outOfQuestions
+                          ? null
+                          : () => _send(_input.text),
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -231,12 +226,15 @@ class _Bubble extends StatelessWidget {
       child: Container(
         margin: const EdgeInsets.symmetric(vertical: 4),
         padding: const EdgeInsets.all(12),
-        constraints: BoxConstraints(
-          maxWidth: MediaQuery.sizeOf(context).width * 0.8,
-        ),
+        constraints: const BoxConstraints(maxWidth: 560),
         decoration: BoxDecoration(
-          color: mine ? scheme.primaryContainer : scheme.surfaceContainerHigh,
-          borderRadius: BorderRadius.circular(12),
+          color: mine
+              ? scheme.surfaceContainerHighest
+              : scheme.surfaceContainerLowest,
+          border: Border.all(
+            color: mine ? Colors.transparent : scheme.outlineVariant,
+          ),
+          borderRadius: BorderRadius.circular(8),
         ),
         child: SelectableText(message.content),
       ),

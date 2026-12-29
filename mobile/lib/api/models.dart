@@ -12,6 +12,9 @@ enum RiskLevel {
   final String wire;
   final String label;
 
+  /// Karantina yalnızca riskli sonuçlarda önerilir; "Belirsiz" riskli sayılmaz.
+  bool get risky => this == highRisk || this == suspicious;
+
   /// Bilinmeyen bir değer gelirse temkinli davranılır: asla "güvenli" sayılmaz.
   static RiskLevel parse(String? value) => RiskLevel.values.firstWhere(
     (r) => r.wire == value,
@@ -20,11 +23,11 @@ enum RiskLevel {
 }
 
 enum AnalysisMode {
-  model('model', 'Hızlı', 'Yalnızca makine öğrenmesi modeli'),
+  model('model', 'Hızlı', 'Kurallar ve makine öğrenmesi modeli'),
   dual(
     'dual',
     'Ayrıntılı',
-    'Teknik ayrıntıları da gösterir; sunucuda açıksa yapay zekâ ajanları da inceler',
+    'Teknik ayrıntılar ve sunucuda açıksa yapay zekâ ajanları',
   );
 
   const AnalysisMode(this.wire, this.label, this.description);
@@ -190,4 +193,31 @@ class ChatReply {
 
   final String answer;
   final int remainingQuestions;
+}
+
+/// Açık oturum. [token] cihazın güvenli deposunda saklanır; parola hiç saklanmaz.
+class Session {
+  const Session({required this.token, required this.username});
+
+  factory Session.fromJson(Map<String, dynamic> json) => Session(
+    token: json['token'] as String,
+    username: json['username'] as String,
+  );
+
+  final String token;
+  final String username;
+}
+
+/// Auto Watch durumu (sunucudaki `DownloadGuardOut`).
+class AutoWatchStatus {
+  const AutoWatchStatus({required this.available, required this.enabled});
+
+  factory AutoWatchStatus.fromJson(Map<String, dynamic> json) =>
+      AutoWatchStatus(
+        available: json['available'] as bool? ?? false,
+        enabled: json['enabled'] as bool? ?? false,
+      );
+
+  final bool available;
+  final bool enabled;
 }

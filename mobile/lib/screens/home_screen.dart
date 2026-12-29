@@ -1,66 +1,77 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
+import '../api/client.dart';
 import '../file_scan.dart';
 import '../history.dart';
 import '../pickers.dart';
 import '../quarantine.dart';
-import '../settings.dart';
 import '../share.dart';
+import '../widgets/auto_watch_switch.dart';
 import '../widgets/file_scan_form.dart';
+import '../widgets/layout.dart';
 import '../widgets/quarantine_button.dart';
+import '../widgets/recent_scans.dart';
 import '../widgets/result_view.dart';
-import '../widgets/settings_dialog.dart';
 import 'chat_screen.dart';
 import 'folder_screen.dart';
 import 'history_screen.dart';
 import 'quarantine_screen.dart';
 
+/// Giriş yapmış kullanıcının ana ekranı. Oturum ve ayarları [AuthGate] yönetir.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({
     super.key,
-    required this.settingsStore,
-    this.historyStore = const HistoryStore(),
+    required this.username,
+    required this.createApi,
+    required this.onSettings,
+    required this.onLogout,
     this.pickFile = pickWithSystemPicker,
     this.pickFolder = pickFolderWithSystemPicker,
-    this.buildApi = defaultApiBuilder,
     this.shareSource,
     this.quarantineStore,
+    this.showAutoWatch,
   });
 
-  final SettingsStore settingsStore;
-  final HistoryStore historyStore;
+  final String username;
+
+  /// Bu oturuma bağlı istemci; kayıtlar her zaman taramayı başlatan hesaba yazılır.
+  final RansomAwareApi Function() createApi;
+  final VoidCallback onSettings;
+  final VoidCallback onLogout;
   final FilePickerFn pickFile;
   final FolderPickerFn pickFolder;
-  final ApiBuilder buildApi;
 
-  /// Boşsa Android paylaş menüsü kullanılır.
+  /// Boşsa cihazınki kullanılır: Android'de paylaş, Windows'ta sağ tık menüsü.
   final ShareSource? shareSource;
 
   /// Boşsa cihazın karantina klasörü kullanılır (yalnızca Windows).
   final QuarantineStore? quarantineStore;
+
+  /// Boşsa yalnızca Windows'ta gösterilir: izlenen klasör bu bilgisayarın klasörüdür.
+  final bool? showAutoWatch;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  ServerSettings? _settings;
-  late final Future<void> _settingsLoaded;
   late final ShareSource _share;
+  late final _history = HistoryStore(widget.createApi);
   late final _scan = FileScanController(
-    historyStore: widget.historyStore,
-    buildApi: widget.buildApi,
+    historyStore: _history,
+    createApi: widget.createApi,
   );
+  int _recentVersion = 0;
+  bool _folderOpen = false;
   late final QuarantineStore? _quarantine =
       widget.quarantineStore ?? QuarantineStore.forDevice();
 
   @override
   void initState() {
     super.initState();
-    _settingsLoaded = widget.settingsStore.load().then((s) {
-      if (mounted) setState(() => _settings = s);
-    });
-    _share = widget.shareSource ?? AndroidShareSource();
+    _share = widget.shareSource ?? ShareSource.forDevice();
     _share.listen(_onShared);
   }
 
@@ -73,10 +84,20 @@ class _HomeScreenState extends State<HomeScreen> {
 
   // ---------------------------------------------------------------- dosya ve klasör
 
-  /// "Paylaş → RansomAware" ile gelen dosya ana ekranda seçilen modla hemen taranır.
+  /// Paylaş veya sağ tık menüsünden gelen dosya, ana ekranda seçilen modla hemen taranır.
   Future<void> _onShared(SharedFileEvent event) async {
-    await _settingsLoaded;
     if (!mounted) return;
+    if (_folderOpen) {
+      // Ekranı kapatmak, süren klasör taramasını yarıda keserdi.
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Yeni tarama için önce açık olan klasör taramasını kapatın.',
+          ),
+        ),
+      );
+      return;
+    }
     Navigator.of(context).popUntil((route) => route.isFirst);
     final path = event.path;
     if (event.error != null || path == null) {
@@ -84,9 +105,10 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     if (_scan.busy) {
-      _scan.showError('Önceki kontrol bitince dosyayı tekrar paylaşın.');
+      _scan.showError('Önceki kontrol bitince yeniden deneyin.');
       return;
     }
+    if (event.isFolder) return _openFolder(path);
     _scan.select(
       PickedFile(
         path: path,
@@ -94,7 +116,7 @@ class _HomeScreenState extends State<HomeScreen> {
         size: event.size,
       ),
     );
-    await _analyze();
+    await _scan.analyze();
   }
 
   Future<void> _pick() async {
@@ -102,18 +124,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (file != null && mounted) _scan.select(file);
   }
 
-  Future<void> _analyze() async {
-    final settings = _settings;
-    if (settings != null) await _scan.analyze(settings);
-  }
-
   Future<void> _scanFolder() async {
-    final settings = _settings;
-    if (settings == null) return;
-    if (settings.uri == null) {
-      _scan.showError(FileScanController.invalidAddress);
-      return;
-    }
     _scan.showError(null);
     final String? path;
     try {
@@ -126,46 +137,36 @@ class _HomeScreenState extends State<HomeScreen> {
       }
       return;
     }
-    if (path == null || !mounted) return;
-    final folder = path;
-    _open(
+    if (path != null && mounted) await _openFolder(path);
+  }
+
+  Future<void> _openFolder(String path) async {
+    _folderOpen = true;
+    await _open(
       (_) => FolderScreen(
-        path: folder,
-        createApi: () => widget.buildApi(settings),
-        historyStore: widget.historyStore,
+        path: path,
+        createApi: widget.createApi,
+        historyStore: _history,
         quarantineStore: _quarantine,
       ),
     );
+    _folderOpen = false;
   }
 
   // ---------------------------------------------------------------- diğer ekranlar
 
-  void _open(WidgetBuilder builder) =>
-      Navigator.push(context, MaterialPageRoute<void>(builder: builder));
+  /// Açılan ekranda geçmiş değişmiş olabilir; dönünce son taramalar yeniden okunur.
+  Future<void> _open(WidgetBuilder builder) async {
+    await Navigator.push(context, MaterialPageRoute<void>(builder: builder));
+    if (mounted) setState(() => _recentVersion++);
+  }
+
+  void _openHistory() => _open((_) => HistoryScreen(store: _history));
 
   void _openChat() {
     final result = _scan.result;
-    final settings = _settings;
-    if (result == null || settings?.uri == null) return;
-    _open(
-      (_) => ChatScreen(
-        result: result,
-        createApi: () => widget.buildApi(settings!),
-      ),
-    );
-  }
-
-  Future<void> _openSettings() async {
-    final current = _settings;
-    if (current == null) return;
-    final updated = await showDialog<ServerSettings>(
-      context: context,
-      builder: (_) =>
-          SettingsDialog(initial: current, buildApi: widget.buildApi),
-    );
-    if (updated == null) return;
-    await widget.settingsStore.save(updated);
-    if (mounted) setState(() => _settings = updated);
+    if (result == null) return;
+    _open((_) => ChatScreen(result: result, createApi: widget.createApi));
   }
 
   Widget? _quarantineButton() {
@@ -173,7 +174,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final result = _scan.result;
     final path = _scan.resultPath;
     if (store == null || result == null || path == null) return null;
-    if (!canQuarantine(result.riskLevel)) return null;
+    if (!result.riskLevel.risky) return null;
     return QuarantineButton(
       key: ObjectKey(result),
       store: store,
@@ -186,60 +187,178 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: _scan,
-    builder: (context, _) => Scaffold(
-      appBar: _appBar(),
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            FileScanForm(
-              scan: _scan,
-              ready: _settings != null,
-              onPick: _pick,
-              onScanFolder: _scanFolder,
-              onAnalyze: _analyze,
-            ),
-            if (_scan.result != null) ...[
-              const SizedBox(height: 16),
-              ResultView(
-                result: _scan.result!,
-                onAsk: _openChat,
-                quarantine: _quarantineButton(),
-              ),
-            ],
-          ],
+    builder: (context, _) {
+      final form = FileScanForm(
+        scan: _scan,
+        onPick: _pick,
+        onScanFolder: _scanFolder,
+        onAnalyze: _scan.analyze,
+      );
+      return Scaffold(
+        appBar: _appBar(),
+        body: SafeArea(
+          child: isWide(context)
+              ? Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SizedBox(
+                      width: 380,
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.all(24),
+                        child: form,
+                      ),
+                    ),
+                    const VerticalDivider(width: 1),
+                    Expanded(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.all(24),
+                        child: PageWidth(child: _output()),
+                      ),
+                    ),
+                  ],
+                )
+              : SingleChildScrollView(
+                  padding: const EdgeInsets.all(16),
+                  child: PageWidth(
+                    maxWidth: 640,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [form, const SizedBox(height: 32), _output()],
+                    ),
+                  ),
+                ),
         ),
-      ),
-    ),
+      );
+    },
   );
 
-  AppBar _appBar() => AppBar(
-    title: Row(
-      mainAxisSize: MainAxisSize.min,
+  /// Sonuç varsa sonuç, yoksa son taramalar.
+  Widget _output() {
+    final result = _scan.result;
+    if (result == null) {
+      return RecentScans(
+        key: ValueKey(_recentVersion),
+        store: _history,
+        onShowAll: _openHistory,
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Image.asset('assets/logo.png', height: 32, excludeFromSemantics: true),
-        const SizedBox(width: 10),
-        const Text('RansomAware'),
-      ],
-    ),
-    actions: [
-      if (_quarantine != null)
-        IconButton(
-          tooltip: 'Karantina',
-          icon: const Icon(Icons.inventory_2_outlined),
-          onPressed: () => openQuarantine(context, _quarantine),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Sonuç',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+            ),
+            TextButton(
+              onPressed: _scan.clearResult,
+              child: const Text('Sonucu kapat'),
+            ),
+          ],
         ),
-      IconButton(
-        tooltip: 'Geçmiş',
-        icon: const Icon(Icons.history),
-        onPressed: () =>
-            _open((_) => HistoryScreen(store: widget.historyStore)),
+        const SizedBox(height: 8),
+        ResultView(
+          result: result,
+          onAsk: _openChat,
+          quarantine: _quarantineButton(),
+        ),
+      ],
+    );
+  }
+
+  AppBar _appBar() {
+    final wide = isWide(context);
+    // Dar pencerede düğmelere yer kalsın diye yalnızca logo gösterilir.
+    final named = MediaQuery.sizeOf(context).width >= 480;
+    return AppBar(
+      titleSpacing: wide ? 24 : 16,
+      title: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(
+            child: Image.asset(
+              'assets/logo.png',
+              height: 28,
+              excludeFromSemantics: true,
+            ),
+          ),
+          if (named) ...const [
+            SizedBox(width: 10),
+            Flexible(
+              flex: 3,
+              child: Text('RansomAware', overflow: TextOverflow.ellipsis),
+            ),
+          ],
+        ],
       ),
-      IconButton(
-        tooltip: 'Sunucu ayarları',
-        icon: const Icon(Icons.settings_outlined),
-        onPressed: _settings == null || _scan.busy ? null : _openSettings,
-      ),
-    ],
-  );
+      actions: [
+        if (widget.showAutoWatch ?? Platform.isWindows) ...[
+          AutoWatchSwitch(createApi: widget.createApi),
+          const SizedBox(width: 4),
+          _NavButton(
+            label: 'İndirme geçmişi',
+            icon: Icons.download_outlined,
+            onPressed: () =>
+                _open((_) => HistoryScreen.downloads(store: _history)),
+          ),
+        ],
+        _NavButton(
+          label: 'Geçmiş',
+          icon: Icons.history,
+          onPressed: _openHistory,
+        ),
+        if (_quarantine != null)
+          _NavButton(
+            label: 'Karantina',
+            icon: Icons.inventory_2_outlined,
+            onPressed: () => openQuarantine(context, _quarantine),
+          ),
+        IconButton(
+          tooltip: 'Ayarlar',
+          icon: const Icon(Icons.settings_outlined),
+          onPressed: _scan.busy ? null : widget.onSettings,
+        ),
+        PopupMenuButton<void>(
+          tooltip: 'Hesap',
+          icon: const Icon(Icons.account_circle_outlined),
+          itemBuilder: (_) => [
+            PopupMenuItem(enabled: false, child: Text(widget.username)),
+            const PopupMenuDivider(),
+            PopupMenuItem(
+              onTap: widget.onLogout,
+              child: const Text('Çıkış yap'),
+            ),
+          ],
+        ),
+        SizedBox(width: wide ? 12 : 0),
+      ],
+    );
+  }
+}
+
+/// Geniş pencerede yazılı, dar pencerede simgeli üst düğme.
+class _NavButton extends StatelessWidget {
+  const _NavButton({
+    required this.label,
+    required this.icon,
+    required this.onPressed,
+  });
+
+  final String label;
+  final IconData icon;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => isWide(context)
+      ? TextButton(
+          onPressed: onPressed,
+          style: TextButton.styleFrom(
+            foregroundColor: Theme.of(context).colorScheme.onSurface,
+          ),
+          child: Text(label),
+        )
+      : IconButton(tooltip: label, icon: Icon(icon), onPressed: onPressed);
 }

@@ -3,107 +3,121 @@ import 'package:flutter/material.dart';
 import '../api/models.dart';
 import '../file_scan.dart';
 import '../format.dart';
+import 'layout.dart';
 import 'turtle_progress.dart';
 
-/// Ana ekranın üst kısmı: dosya/klasör seçimi, tarama modu, ilerleme ve hata.
+/// Kontrol paneli: dosya/klasör seçimi, tarama modu, ilerleme ve hata.
 class FileScanForm extends StatelessWidget {
   const FileScanForm({
     super.key,
     required this.scan,
-    required this.ready,
     required this.onPick,
     required this.onScanFolder,
     required this.onAnalyze,
   });
 
   final FileScanController scan;
-
-  /// Sunucu ayarları yüklendi mi? Yüklenmeden tarama başlatılamaz.
-  final bool ready;
   final VoidCallback onPick;
   final VoidCallback onScanFolder;
   final VoidCallback onAnalyze;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final type = Theme.of(context).textTheme;
     final file = scan.file;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          'Şüpheli dosyayı açmadan kontrol edin',
-          style: theme.textTheme.titleLarge,
-        ),
-        const SizedBox(height: 4),
+        Text('Şüpheli dosyayı açmadan kontrol edin', style: type.titleLarge),
+        const SizedBox(height: 6),
         Text(
           'Dosya cihazınızda açılmaz veya çalıştırılmaz; incelenmek üzere '
           'analiz sunucusuna gönderilir.',
-          style: theme.textTheme.bodyMedium,
+          style: type.bodySmall,
         ),
-        const SizedBox(height: 16),
-        Wrap(
-          spacing: 12,
-          runSpacing: 8,
-          children: [
-            OutlinedButton.icon(
-              onPressed: scan.busy ? null : onPick,
-              icon: const Icon(Icons.attach_file),
-              label: Text(file == null ? 'Dosya seç' : 'Başka dosya seç'),
-            ),
-            OutlinedButton.icon(
-              onPressed: scan.busy || !ready ? null : onScanFolder,
-              icon: const Icon(Icons.folder_open),
-              label: const Text('Klasör tara'),
-            ),
-          ],
-        ),
-        if (file != null)
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.insert_drive_file_outlined),
-            title: Text(file.name, overflow: TextOverflow.ellipsis),
-            subtitle: Text(formatSize(file.size)),
-          ),
+        const SizedBox(height: 24),
+        Text('Dosya', style: type.titleSmall),
         const SizedBox(height: 8),
-        SegmentedButton<AnalysisMode>(
-          segments: [
-            for (final m in AnalysisMode.values)
-              ButtonSegment(value: m, label: Text(m.label)),
-          ],
-          selected: {scan.mode},
-          onSelectionChanged: scan.busy ? null : (s) => scan.setMode(s.first),
+        Panel(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  file?.name ?? 'Dosya seçilmedi',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: file == null
+                      ? type.bodySmall
+                      : type.bodyMedium?.copyWith(fontWeight: FontWeight.w500),
+                ),
+              ),
+              if (file != null) ...[
+                const SizedBox(width: 12),
+                Text(formatSize(file.size), style: type.bodySmall),
+              ],
+            ],
+          ),
         ),
-        const SizedBox(height: 4),
-        Text(scan.mode.description, style: theme.textTheme.bodySmall),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton(
+                onPressed: scan.busy ? null : onPick,
+                child: Text(file == null ? 'Dosya seç' : 'Değiştir'),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: OutlinedButton(
+                onPressed: scan.busy ? null : onScanFolder,
+                child: const Text('Klasör tara'),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 24),
+        Text('Tarama türü', style: type.titleSmall),
+        const SizedBox(height: 8),
+        RadioGroup<AnalysisMode>(
+          groupValue: scan.mode,
+          onChanged: (mode) {
+            if (mode != null && !scan.busy) scan.setMode(mode);
+          },
+          child: PanelList(
+            children: [
+              for (final mode in AnalysisMode.values)
+                RadioListTile<AnalysisMode>(
+                  value: mode,
+                  enabled: !scan.busy,
+                  dense: true,
+                  contentPadding: const EdgeInsets.only(left: 4, right: 12),
+                  title: Text(mode.label),
+                  subtitle: Text(mode.description),
+                ),
+            ],
+          ),
+        ),
         const SizedBox(height: 16),
-        FilledButton.icon(
-          onPressed: file == null || scan.busy || !ready ? null : onAnalyze,
-          icon: const Icon(Icons.shield_outlined),
-          label: const Text('Kontrol et'),
+        FilledButton(
+          onPressed: file == null || scan.busy ? null : onAnalyze,
+          child: const Text('Kontrol et'),
         ),
         if (scan.busy) ...[
-          const SizedBox(height: 16),
+          const SizedBox(height: 24),
           Text(
             scan.mode == AnalysisMode.dual
                 ? 'Ayrıntılı inceleniyor… Yapay zekâ ajanları açıksa birkaç dakika sürebilir.'
                 : 'Analiz ediliyor…',
+            style: type.bodySmall,
           ),
           const SizedBox(height: 8),
           const TurtleProgress(),
         ],
         if (scan.error != null) ...[
           const SizedBox(height: 16),
-          Card(
-            color: theme.colorScheme.errorContainer,
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Text(
-                scan.error!,
-                style: TextStyle(color: theme.colorScheme.onErrorContainer),
-              ),
-            ),
-          ),
+          ErrorNote(scan.error!),
         ],
       ],
     );

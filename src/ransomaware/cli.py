@@ -7,6 +7,7 @@ ransomaware evaluate
 ransomaware experiment --modes model,single,dual [--limit N]
 ransomaware watch [--folder <dizin>]
 ransomaware canary place | watch | status | remove
+ransomaware users add | demo | list | remove
 """
 
 from __future__ import annotations
@@ -42,10 +43,12 @@ def _register_subcommands() -> None:
     from ransomaware.cli_canary import canary_app
     from ransomaware.cli_ml import ml_app
     from ransomaware.cli_sources import sources_app
+    from ransomaware.cli_users import users_app
 
     app.add_typer(ml_app)  # adsız: komutlar üst düzeyde kalır (ransomaware train ...)
     app.add_typer(sources_app, name="sources")
     app.add_typer(canary_app, name="canary")
+    app.add_typer(users_app, name="users")
 
 
 _register_subcommands()
@@ -119,37 +122,28 @@ def watch(
     """İndirilenler klasörüne gelen dosyaları açmadan inceler, riskliyse bildirim gösterir."""
     from ransomaware.notify import default_notifier
     from ransomaware.pipeline import AnalysisPipeline
-    from ransomaware.watch import RISKY, DownloadWatcher
+    from ransomaware.watch import RISKY, build_watcher, downloads_folder
 
-    target = (folder or Path.home() / "Downloads").expanduser()
+    target = (folder or downloads_folder()).expanduser()
     if not target.is_dir():
         typer.secho(f"Klasör bulunamadı: {target}", fg=typer.colors.RED, err=True)
         raise typer.Exit(2)
 
-    # Ajanlar kullanılmaz: izleme ücretsiz ve çevrimdışı çalışır, dosya bilgisayardan çıkmaz.
-    pipeline = AnalysisPipeline.from_settings(get_settings(), with_agents=False)
-    notifier = default_notifier()
-
-    def analyze(path: Path) -> AnalysisResult:
-        return pipeline.analyze(str(path), AnalysisMode.MODEL_ONLY)
-
-    def notify(path: Path, r: AnalysisResult) -> None:
-        notifier.show(
-            f"RansomAware: {r.risk_level.label_tr}",
-            f"{path.name}: dosyayı açmayın. {r.explanation}",
-        )
-
-    watcher = DownloadWatcher(
-        target, analyze, notify, notify_levels=set(RiskLevel) if notify_all else RISKY
+    watcher = build_watcher(
+        target,
+        AnalysisPipeline.from_settings(get_settings(), with_agents=False),
+        default_notifier(),
+        notify_levels=set(RiskLevel) if notify_all else RISKY,
     )
     existing = watcher.prime()
     typer.echo(f"İzleniyor: {target} ({existing} mevcut dosya atlandı). Durdurmak için Ctrl+C.")
     try:
         while True:
             for path, r in watcher.poll():
+                label = r.risk_level.label_tr if r else "İncelenemedi"
                 typer.secho(
-                    f"{time.strftime('%H:%M:%S')}  {r.risk_level.label_tr:<11} {path.name}",
-                    fg=_RISK_COLORS[r.risk_level],
+                    f"{time.strftime('%H:%M:%S')}  {label:<12} {path.name}",
+                    fg=_RISK_COLORS[r.risk_level if r else RiskLevel.UNCERTAIN],
                 )
             time.sleep(interval)
     except KeyboardInterrupt:

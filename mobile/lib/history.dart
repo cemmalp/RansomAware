@@ -1,7 +1,4 @@
-import 'dart:convert';
-
-import 'package:shared_preferences/shared_preferences.dart';
-
+import 'api/client.dart';
 import 'api/models.dart';
 
 /// Taranmış klasördeki tek bir dosya.
@@ -33,21 +30,34 @@ class FolderEntry {
   final RiskLevel? level;
   final String? error;
   final AnalysisResult? result;
+
+  bool get risky => level?.risky ?? false;
 }
 
-/// Tek bir klasör taraması. Klasörün cihazdaki tam yolu değil, yalnızca adı saklanır.
+/// Tek bir klasör taraması. Klasörün cihazdaki tam yolu değil, adı ve [folderId] saklanır.
 class FolderRecord {
   const FolderRecord({
     required this.name,
     required this.scannedAt,
     required this.total,
     required this.files,
+    this.folderId,
+    this.duration,
+    this.truncated = false,
+    this.unreadable = 0,
   });
 
   factory FolderRecord.fromJson(Map<String, dynamic> json) => FolderRecord(
     name: json['name'] as String,
     scannedAt: DateTime.parse(json['scanned_at'] as String),
+    folderId: json['folder_id'] as String?,
     total: (json['total'] as num).toInt(),
+    duration: switch (json['duration_s']) {
+      final num s => Duration(seconds: s.round()),
+      _ => null,
+    },
+    truncated: json['truncated'] as bool? ?? false,
+    unreadable: (json['unreadable'] as num? ?? 0).toInt(),
     files: [
       for (final f in json['files'] as List<dynamic>)
         FolderEntry.fromJson(f as Map<String, dynamic>),
@@ -56,12 +66,19 @@ class FolderRecord {
 
   Map<String, dynamic> toJson() => {
     'name': name,
+    'folder_id': folderId,
     'scanned_at': scannedAt.toIso8601String(),
     'total': total,
+    'duration_s': duration?.inSeconds,
+    'truncated': truncated,
+    'unreadable': unreadable,
     'files': [for (final f in files) f.toJson()],
   };
 
   final String name;
+
+  /// Aynı klasörün taramalarını eşleştirir (bkz. `folderIdOf`). Eski kayıtlarda yoktur.
+  final String? folderId;
   final DateTime scannedAt;
 
   /// Klasörde taranması istenen dosya sayısı; tarama durdurulduysa [files] daha kısadır.
@@ -70,95 +87,124 @@ class FolderRecord {
   /// En riskli dosya en üstte.
   final List<FolderEntry> files;
 
+  /// Eski kayıtlarda yoktur.
+  final Duration? duration;
+
+  /// Klasörde dosya sınırından fazla dosya vardı; kalanlar taranmadı.
+  final bool truncated;
+
+  /// Erişim izni olmadığı için taranamayan öğe sayısı.
+  final int unreadable;
+
+  /// [paths] dışındaki dosyalar; karantinaya alınanları özetten çıkarmak için.
+  FolderRecord without(Set<String> paths) {
+    final rest = [
+      for (final f in files)
+        if (!paths.contains(f.path)) f,
+    ];
+    return FolderRecord(
+      name: name,
+      folderId: folderId,
+      scannedAt: scannedAt,
+      total: total - (files.length - rest.length),
+      files: rest,
+      duration: duration,
+      truncated: truncated,
+      unreadable: unreadable,
+    );
+  }
+
   bool get complete => files.length >= total;
   int get errorCount => files.where((f) => f.level == null).length;
   int count(RiskLevel level) => files.where((f) => f.level == level).length;
 }
 
-/// Önceki analiz sonuçları.
+/// Auto Watch'ın incelediği bir indirme.
+class DownloadRecord {
+  const DownloadRecord({required this.fileName, this.result});
+
+  factory DownloadRecord.fromJson(Map<String, dynamic> json) {
+    final result = json['result'] as Map<String, dynamic>?;
+    return DownloadRecord(
+      fileName: json['file_name'] as String? ?? '',
+      result: result == null ? null : AnalysisResult.fromJson(result),
+    );
+  }
+
+  final String fileName;
+
+  /// Boşsa dosya incelenememiştir; güvenli sayılmaz.
+  final AnalysisResult? result;
+}
+
+/// Sunucudaki kayıt türleri; adlar istekte aynen kullanılır.
+enum HistoryKind { scan, folder, download }
+
+class HistoryRecord {
+  const HistoryRecord({
+    required this.id,
+    required this.createdAt,
+    required this.entry,
+  });
+
+  final int id;
+  final DateTime createdAt;
+
+  /// [AnalysisResult], [FolderRecord] veya [DownloadRecord].
+  final Object entry;
+}
+
+/// Giriş yapan kullanıcının geçmişi.
 ///
-/// Yalnızca sunucunun döndürdüğü sonuç cihazda saklanır; dosyanın kendisi veya
-/// cihazdaki yolu kaydedilmez. En yeni kayıt baştadır.
+/// Kayıtlar sunucuda, hesaba bağlı saklanır; cihazda tutulmaz. Dosyanın kendisi veya
+/// cihazdaki tam yolu kaydedilmez. İndirme kayıtlarını sunucu ekler.
 class HistoryStore {
-  const HistoryStore({this.maxEntries = 100, this.maxFolders = 10});
+  const HistoryStore(this.createApi);
 
-  static const _key = 'analysis_history';
-  static const _folderKey = 'folder_history';
+  final RansomAwareApi Function() createApi;
 
-  final int maxEntries;
-  final int maxFolders;
+  /// En yeni kayıt baştadır.
+  Future<List<HistoryRecord>> load(Set<HistoryKind> kinds) => _call(
+    (api) async => [
+      for (final item in await api.history(kinds.map((k) => k.name)))
+        ?_parse(item),
+    ],
+  );
 
-  Future<List<AnalysisResult>> load() async {
-    final prefs = await SharedPreferences.getInstance();
-    return [
-      for (final raw in prefs.getStringList(_key) ?? const <String>[])
-        ?_decode(raw, AnalysisResult.fromJson),
-    ];
-  }
+  Future<void> add(AnalysisResult result) =>
+      _call((api) => api.addHistory(HistoryKind.scan.name, result.toJson()));
 
-  Future<List<FolderRecord>> loadFolders() async {
-    final prefs = await SharedPreferences.getInstance();
-    return [
-      for (final raw in prefs.getStringList(_folderKey) ?? const <String>[])
-        ?_decode(raw, FolderRecord.fromJson),
-    ];
-  }
+  Future<void> addFolder(FolderRecord record) =>
+      _call((api) => api.addHistory(HistoryKind.folder.name, record.toJson()));
 
-  Future<void> addFolder(FolderRecord record) async {
-    final records = [record, ...await loadFolders()];
-    await _writeFolders(records.take(maxFolders));
-  }
+  Future<void> remove(HistoryRecord record) =>
+      _call((api) => api.removeHistory(record.id));
 
-  Future<void> removeFolder(FolderRecord record) async {
-    final records = await loadFolders();
-    records.removeWhere(
-      (r) => r.name == record.name && r.scannedAt == record.scannedAt,
-    );
-    await _writeFolders(records);
-  }
+  Future<void> clear(Set<HistoryKind> kinds) =>
+      _call((api) => api.clearHistory(kinds.map((k) => k.name)));
 
-  Future<void> _writeFolders(Iterable<FolderRecord> records) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(_folderKey, [
-      for (final r in records) jsonEncode(r.toJson()),
-    ]);
-  }
-
-  Future<void> add(AnalysisResult result) async {
-    final entries = [result, ...await load()];
-    await _write(entries.take(maxEntries));
-  }
-
-  Future<void> remove(AnalysisResult result) async {
-    final entries = await load();
-    final i = entries.indexWhere(
-      (e) =>
-          e.sha256 == result.sha256 &&
-          e.analyzedAt == result.analyzedAt &&
-          e.fileName == result.fileName,
-    );
-    if (i < 0) return;
-    entries.removeAt(i);
-    await _write(entries);
-  }
-
-  Future<void> clear() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_key);
-    await prefs.remove(_folderKey);
-  }
-
-  Future<void> _write(Iterable<AnalysisResult> entries) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(_key, [
-      for (final e in entries) jsonEncode(e.toJson()),
-    ]);
+  Future<T> _call<T>(Future<T> Function(RansomAwareApi api) run) async {
+    final api = createApi();
+    try {
+      return await run(api);
+    } finally {
+      api.close();
+    }
   }
 
   /// Bozuk veya eski biçimli tek bir kayıt, geçmişin tamamını okunamaz yapmaz.
-  static T? _decode<T>(String raw, T Function(Map<String, dynamic>) parse) {
+  static HistoryRecord? _parse(Map<String, dynamic> item) {
     try {
-      return parse(jsonDecode(raw) as Map<String, dynamic>);
+      final record = item['record'] as Map<String, dynamic>;
+      return HistoryRecord(
+        id: item['id'] as int,
+        createdAt: DateTime.parse(item['created_at'] as String),
+        entry: switch (HistoryKind.values.byName(item['kind'] as String)) {
+          HistoryKind.scan => AnalysisResult.fromJson(record),
+          HistoryKind.folder => FolderRecord.fromJson(record),
+          HistoryKind.download => DownloadRecord.fromJson(record),
+        },
+      );
     } catch (_) {
       return null;
     }

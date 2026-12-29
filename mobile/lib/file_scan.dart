@@ -4,16 +4,13 @@ import 'api/client.dart';
 import 'api/models.dart';
 import 'history.dart';
 import 'pickers.dart';
-import 'settings.dart';
 
 /// Ana ekrandaki tek dosya taramasının durumu: seçilen dosya, mod, sonuç ve hata.
 class FileScanController extends ChangeNotifier {
-  FileScanController({required this.historyStore, required this.buildApi});
-
-  static const invalidAddress = 'Sunucu adresi geçersiz. Ayarlardan düzeltin.';
+  FileScanController({required this.historyStore, required this.createApi});
 
   final HistoryStore historyStore;
-  final ApiBuilder buildApi;
+  final RansomAwareApi Function() createApi;
 
   PickedFile? _file;
   AnalysisMode _mode = AnalysisMode.model;
@@ -39,6 +36,9 @@ class FileScanController extends ChangeNotifier {
     _error = null;
   });
 
+  /// Sonucu kapatır; ekran son taramalara döner.
+  void clearResult() => _update(() => _result = null);
+
   /// Dosya karantinaya alındı; artık yerinde olmadığı için yeniden taranamaz.
   void fileMovedAway() => _update(() => _file = null);
 
@@ -46,19 +46,15 @@ class FileScanController extends ChangeNotifier {
 
   void showError(String? message) => _update(() => _error = message);
 
-  Future<void> analyze(ServerSettings settings) async {
+  Future<void> analyze() async {
     final file = _file;
     if (file == null) return;
-    if (settings.uri == null) {
-      showError(invalidAddress);
-      return;
-    }
     _update(() {
       _busy = true;
       _result = null;
       _error = null;
     });
-    final api = buildApi(settings);
+    final api = createApi();
     try {
       final result = await api.analyzeFile(
         file.path,

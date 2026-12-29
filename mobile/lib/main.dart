@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 
-import 'screens/home_screen.dart';
+import 'screens/auth_gate.dart';
 import 'settings.dart';
+import 'theme.dart';
 
 void main() {
   runApp(RansomAwareApp(settingsStore: SettingsStore()));
@@ -20,18 +21,9 @@ class RansomAwareApp extends StatelessWidget {
     return MaterialApp(
       title: 'RansomAware',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF1E3A5F)),
-        useMaterial3: true,
-      ),
-      darkTheme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF1E3A5F),
-          brightness: Brightness.dark,
-        ),
-        useMaterial3: true,
-      ),
-      home: home ?? HomeScreen(settingsStore: settingsStore),
+      theme: buildTheme(Brightness.light),
+      darkTheme: buildTheme(Brightness.dark),
+      home: home ?? AuthGate(settingsStore: settingsStore),
     );
   }
 }

@@ -6,8 +6,9 @@ okunur, hiçbir zaman çalıştırılmaz veya bir programla açılmaz.
 
 * ``passive``  : resim, ses, video, düz metin. Kendi başına komut çalıştıramaz.
 * ``document`` : PDF, Office, RTF, HTML. Makro gibi etkin içerik taşıyabilir.
-* ``script``   : açılınca işlem yapabilen dosya. Yalnızca her satırı zararsız olduğu bilinen
-  basit dosyalara "güvenli" denebilir (bkz. ``scripts.py``).
+* ``script``   : açılınca işlem yapabilen dosya. Yalnızca her satırı zararsız olduğu bilinen basit
+  dosyalara (bkz. ``scripts.py``) veya riskli yeteneği olmayan koda (bkz. ``code.py``) "güvenli"
+  denebilir.
 * ``archive``  : içindekiler ``ransomaware.archive`` tarafından ayrıca incelenir.
 """
 
@@ -19,6 +20,11 @@ import zipfile
 from pathlib import PurePosixPath, PureWindowsPath
 
 from ransomaware.domain import FileFormat, Finding, FormatCategory, Severity
+from ransomaware.static.code import (
+    is_clean_compiled_python,
+    is_clean_js_module,
+    is_clean_python,
+)
 from ransomaware.static.common import (
     ACTIVE_EXT,
     DECOY_EXT,
@@ -38,6 +44,7 @@ from ransomaware.static.documents import (
     inspect_rtf,
     inspect_web,
 )
+from ransomaware.static.git_data import git_label
 from ransomaware.static.scripts import MAX_SCRIPT_CHARS, command_findings, is_harmless_script
 
 _PASSIVE_MAGIC: tuple[tuple[bytes, str], ...] = (
@@ -93,6 +100,8 @@ _ZIP_LABEL = "ZIP arşivi"
 
 def inspect_format(data: bytes, name: str | None = None) -> tuple[FileFormat, list[Finding]]:
     """PE olmayan bir dosyanın türünü ve etkin içerik bulgularını döndürür."""
+    if label := git_label(data, name):
+        return make_format(label, FormatCategory.PASSIVE), []
     fmt, findings = _dispatch(data, extension(name), named=bool(name))
     if fmt.category in {FormatCategory.PASSIVE, FormatCategory.DOCUMENT} and contains_pe(data):
         findings.append(
@@ -153,6 +162,12 @@ def _dispatch(data: bytes, ext: str, *, named: bool) -> tuple[FileFormat, list[F
         or data.startswith((_LNK_MAGIC, b"#!"))
     ):
         return _script(data, ext)
+    if ext in {".pyc", ".pyo"}:
+        return make_format(
+            "Derlenmiş Python dosyası",
+            FormatCategory.SCRIPT,
+            inspected=is_clean_compiled_python(data),
+        ), []
     if not data:
         return make_format("Boş dosya", FormatCategory.PASSIVE), []
     if ext in PROGRAM_EXT:
@@ -294,5 +309,12 @@ def _zip(data: bytes) -> tuple[FileFormat, list[Finding]]:
 def _script(data: bytes, ext: str) -> tuple[FileFormat, list[Finding]]:
     label = "Kısayol dosyası" if data.startswith(_LNK_MAGIC) or ext == ".lnk" else "Komut dosyası"
     text = _decode_text(data) or data.replace(b"\x00", b"").decode("latin-1")
-    harmless = is_harmless_script(data, ext)
-    return make_format(label, FormatCategory.SCRIPT, inspected=harmless), command_findings(text)
+    commands = command_findings(text)
+    clean = is_harmless_script(data, ext) or (not commands and _is_clean_code(data, text, ext))
+    return make_format(label, FormatCategory.SCRIPT, inspected=clean), commands
+
+
+def _is_clean_code(data: bytes, text: str, ext: str) -> bool:
+    if ext in {".py", ".pyw"}:
+        return is_clean_python(data)
+    return ext == ".js" and is_clean_js_module(text)

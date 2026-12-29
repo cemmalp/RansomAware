@@ -1,21 +1,29 @@
 """API erişim kuralları. Tümü istek gövdesi okunmadan önce uygulanır.
 
 FastAPI, yüklenen dosyayı uç nokta ve ``Depends`` denetimlerinden önce geçici dosyaya yazar.
-Anahtar ve boyut denetimi orada kalsaydı, anahtarı olmayan biri diski doldurabilirdi.
+Anahtar, oturum ve boyut denetimi orada kalsaydı, giriş yapmamış biri diski doldurabilirdi.
 """
 
 from __future__ import annotations
 
 import asyncio
 import secrets
+from collections.abc import Callable
 
 from fastapi import HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import SecretStr
+from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from ransomaware.accounts import Session
+
 LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "[::1]"})
+
+# Giriş yapmadan ulaşılabilen uçlar; gövdeleri de küçük tutulur.
+_OPEN_PATHS = frozenset({"/v1/health", "/v1/login"})
+_OPEN_MAX_BODY = 8 * 1024
 
 _TOO_LARGE = "Dosya boyut sınırını aşıyor."
 # Reddedilen isteğin kalanı bu süre boyunca okunup atılır; yoksa bağlantı kopar ve istemci
@@ -24,29 +32,47 @@ _DRAIN_S = 30.0
 
 
 class Gatekeeper:
-    """Tarayıcı, ``Host``, API anahtarı ve boyut denetimini yapan ASGI katmanı."""
+    """Tarayıcı, ``Host``, API anahtarı, boyut ve oturum denetimini yapan ASGI katmanı."""
 
     def __init__(
-        self, app: ASGIApp, *, api_key: SecretStr | None, local_only: bool, max_body: int
+        self,
+        app: ASGIApp,
+        *,
+        api_key: SecretStr | None,
+        local_only: bool,
+        session: Callable[[str], Session | None],
+        max_body: int,
     ) -> None:
         self._app = app
         self._key = api_key
         self._local_only = local_only
+        self._session = session
         self._max_body = max_body
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             await self._app(scope, receive, send)
             return
-        refusal = self._refusal(Headers(scope=scope))
+        headers = Headers(scope=scope)
+        is_open = scope["path"] in _OPEN_PATHS
+        max_body = _OPEN_MAX_BODY if is_open else self._max_body
+        refusal = self._refusal(headers, max_body)
         if refusal is not None:
-            status, detail = refusal
-            await _drain(receive)
-            await JSONResponse({"detail": detail}, status)(scope, receive, send)
+            await _refuse(*refusal, scope, receive, send)
             return
-        await self._app(scope, self._limited(receive), send)
+        if not is_open:
+            scheme, _, token = headers.get("authorization", "").partition(" ")
+            valid = scheme.lower() == "bearer" and token
+            session = await run_in_threadpool(self._session, token) if valid else None
+            if session is None:
+                # Bu başlık, uygulamanın oturum hatasını API anahtarı hatasından ayırmasını sağlar.
+                extra = {"WWW-Authenticate": "Bearer"}
+                await _refuse(401, "Giriş yapmanız gerekiyor.", scope, receive, send, extra)
+                return
+            scope.setdefault("state", {})["session"] = session
+        await self._app(scope, _limited(receive, max_body), send)
 
-    def _refusal(self, headers: Headers) -> tuple[int, str] | None:
+    def _refusal(self, headers: Headers, max_body: int) -> tuple[int, str] | None:
         if "origin" in headers:
             return 403, "Tarayıcıdan gelen istekler kabul edilmez."
         if self._local_only and _host_name(headers.get("host", "")) not in LOCAL_HOSTS:
@@ -54,23 +80,36 @@ class Gatekeeper:
         if self._key is not None and not _same_key(headers.get("x-api-key"), self._key):
             return 401, "Geçersiz veya eksik API anahtarı."
         declared = headers.get("content-length", "")
-        if declared.isdigit() and int(declared) > self._max_body:
+        if declared.isdigit() and int(declared) > max_body:
             return 413, _TOO_LARGE
         return None
 
-    def _limited(self, receive: Receive) -> Receive:
-        """Boyutunu bildirmeyen (chunked) istekleri de sınırda keser."""
-        total = 0
 
-        async def limited() -> Message:
-            nonlocal total
-            message = await receive()
-            total += len(message.get("body", b""))
-            if total > self._max_body:
-                raise HTTPException(413, _TOO_LARGE)
-            return message
+def _limited(receive: Receive, max_body: int) -> Receive:
+    """Boyutunu bildirmeyen (chunked) istekleri de sınırda keser."""
+    total = 0
 
-        return limited
+    async def limited() -> Message:
+        nonlocal total
+        message = await receive()
+        total += len(message.get("body", b""))
+        if total > max_body:
+            raise HTTPException(413, _TOO_LARGE)
+        return message
+
+    return limited
+
+
+async def _refuse(
+    status: int,
+    detail: str,
+    scope: Scope,
+    receive: Receive,
+    send: Send,
+    headers: dict[str, str] | None = None,
+) -> None:
+    await _drain(receive)
+    await JSONResponse({"detail": detail}, status, headers)(scope, receive, send)
 
 
 def _same_key(given: str | None, expected: SecretStr) -> bool:

@@ -14,9 +14,11 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
-from ransomaware.domain import AnalysisResult, RiskLevel
+from ransomaware.domain import AnalysisMode, AnalysisResult, RiskLevel
 from ransomaware.ingest import SourceError
 from ransomaware.log import get_logger
+from ransomaware.notify import Notifier
+from ransomaware.pipeline import AnalysisPipeline
 
 log = get_logger(__name__)
 
@@ -59,41 +61,47 @@ class DownloadWatcher:
         self._pending.clear()
         return len(self._done)
 
-    def poll(self) -> list[tuple[Path, AnalysisResult]]:
-        """Bir kontrol turu. Bu turda incelenen dosyaları ve sonuçlarını döndürür."""
+    def poll(self) -> list[tuple[Path, AnalysisResult | None]]:
+        """Bir kontrol turu. Bu turda ele alınan dosyaları ve sonuçlarını döndürür.
+
+        Sonucu ``None`` olan dosya incelenememiştir; güvenli sayılmaz.
+        """
         snapshot = self._snapshot()
         # Silinen dosyaların kaydı tutulmaz; aynı adla yeniden inerse tekrar incelenir.
         self._done = {p: s for p, s in self._done.items() if p in snapshot}
         self._pending = {p: s for p, s in self._pending.items() if p in snapshot}
 
-        results: list[tuple[Path, AnalysisResult]] = []
+        results: list[tuple[Path, AnalysisResult | None]] = []
         for path, stamp in sorted(snapshot.items()):
             if self._done.get(path) == stamp:
                 continue
             if self._pending.get(path) != stamp or not self._complete(path, stamp, snapshot):
                 self._pending[path] = stamp  # bir sonraki turda hâlâ aynıysa incelenir
                 continue
-            result = self._inspect(path, stamp)
-            if result is not None:
-                results.append((path, result))
+            try:
+                result = self._inspect(path)
+            except PermissionError:
+                # Tarayıcı veya virüs koruması dosyayı hâlâ tutuyor olabilir; sonraki turda denenir.
+                log.info("Dosya şu an okunamıyor, tekrar denenecek: %s", path.name)
+                continue
+            self._done[path] = stamp
+            self._pending.pop(path, None)
+            results.append((path, result))
         return results
 
     # ------------------------------------------------------------------ yardımcılar
 
-    def _inspect(self, path: Path, stamp: _Stamp) -> AnalysisResult | None:
+    def _inspect(self, path: Path) -> AnalysisResult | None:
         try:
             result = self._analyze(path)
         except PermissionError:
-            # Tarayıcı veya virüs koruması dosyayı hâlâ tutuyor olabilir; sonraki turda denenir.
-            log.info("Dosya şu an okunamıyor, tekrar denenecek: %s", path.name)
+            raise
+        except Exception as exc:
+            # Bozuk bir dosya ayrıştırıcıyı çökertse bile izleme sürer; yoksa saldırgan önce
+            # böyle bir dosya indirtip korumayı durdurabilirdi.
+            reason = exc if isinstance(exc, SourceError | OSError) else type(exc).__name__
+            log.warning("İncelenemedi: %s (%s)", path.name, reason)
             return None
-        except (SourceError, OSError) as exc:
-            log.warning("İncelenemedi: %s (%s)", path.name, exc)
-            self._done[path] = stamp
-            self._pending.pop(path, None)
-            return None
-        self._done[path] = stamp
-        self._pending.pop(path, None)
         if result.risk_level in self._notify_levels:
             self._notify(path, result)
         return result
@@ -123,3 +131,28 @@ class DownloadWatcher:
             return False
         # Firefox önce asıl adla boş dosya, yanında da ``<ad>.part`` oluşturur.
         return not any(path.with_name(path.name + s) in snapshot for s in PARTIAL_SUFFIXES)
+
+
+def downloads_folder() -> Path:
+    return Path.home() / "Downloads"
+
+
+def build_watcher(
+    folder: Path,
+    pipeline: AnalysisPipeline,
+    notifier: Notifier,
+    *,
+    notify_levels: Iterable[RiskLevel] = RISKY,
+) -> DownloadWatcher:
+    """Ajansız izleyici: ücretsiz ve çevrimdışı çalışır, dosya bilgisayardan çıkmaz."""
+
+    def analyze(path: Path) -> AnalysisResult:
+        return pipeline.analyze(str(path), AnalysisMode.MODEL_ONLY)
+
+    def notify(path: Path, r: AnalysisResult) -> None:
+        notifier.show(
+            f"RansomAware: {r.risk_level.label_tr}",
+            f"{path.name}: dosyayı açmayın. {r.explanation}",
+        )
+
+    return DownloadWatcher(folder, analyze, notify, notify_levels=notify_levels)

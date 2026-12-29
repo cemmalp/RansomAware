@@ -3,27 +3,11 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
-import 'package:ransomaware_mobile/api/client.dart';
-import 'package:ransomaware_mobile/main.dart';
 import 'package:ransomaware_mobile/pickers.dart';
 import 'package:ransomaware_mobile/screens/home_screen.dart';
-import 'package:ransomaware_mobile/settings.dart';
 import 'package:ransomaware_mobile/share.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
-import 'api_test.dart' show sampleResult;
-
-class _MemoryStore extends SettingsStore {
-  ServerSettings value = ServerSettings(baseUrl: ServerSettings.defaultBaseUrl);
-
-  @override
-  Future<ServerSettings> load() async => value;
-
-  @override
-  Future<void> save(ServerSettings s) async => value = s;
-}
+import 'fake_server.dart';
 
 class _FakeShare implements ShareSource {
   void Function(SharedFileEvent)? onShared;
@@ -36,34 +20,34 @@ class _FakeShare implements ShareSource {
   void dispose() => disposed = true;
 }
 
+HomeScreen _home(
+  FakeServer server, {
+  Future<PickedFile?> Function()? pickFile,
+  ShareSource? shareSource,
+}) => HomeScreen(
+  username: 'ayse',
+  createApi: server.historyOf('ayse').createApi,
+  onSettings: () {},
+  onLogout: () {},
+  pickFile: pickFile ?? () async => null,
+  shareSource: shareSource,
+  showAutoWatch: false,
+);
+
 void main() {
   testWidgets('pick a file, analyze it and show the verdict', (tester) async {
-    SharedPreferences.setMockInitialValues({});
     final dir = Directory.systemTemp.createTempSync('ra_widget');
     addTearDown(() => dir.deleteSync(recursive: true));
     final file = File('${dir.path}/fatura.pdf.exe')
       ..writeAsBytesSync(utf8.encode('sentetik'));
 
-    String? sentMode;
-    final store = _MemoryStore();
+    final server = FakeServer();
     await tester.pumpWidget(
-      RansomAwareApp(
-        settingsStore: store,
-        home: HomeScreen(
-          settingsStore: store,
+      MaterialApp(
+        home: _home(
+          server,
           pickFile: () async =>
               PickedFile(path: file.path, name: 'fatura.pdf.exe', size: 8),
-          buildApi: (s) => RansomAwareApi(
-            baseUrl: s.uri!,
-            client: MockClient((req) async {
-              sentMode = req.url.queryParameters['mode'];
-              return http.Response(
-                jsonEncode(sampleResult()),
-                200,
-                headers: {'content-type': 'application/json; charset=utf-8'},
-              );
-            }),
-          ),
         ),
       ),
     );
@@ -88,7 +72,7 @@ void main() {
     });
     await tester.pumpAndSettle();
 
-    expect(sentMode, 'model');
+    expect(server.lastMode, 'model');
     expect(find.text('Yüksek Risk'), findsOneWidget);
     expect(find.text('Gölge kopya silme'), findsOneWidget);
     expect(find.textContaining('Açmayın'), findsOneWidget);
@@ -97,44 +81,21 @@ void main() {
     await tester.tap(find.byTooltip('Geçmiş'));
     await tester.pumpAndSettle();
     expect(find.text('fatura.pdf.exe'), findsOneWidget);
-    expect(find.textContaining('Yüksek Risk ·'), findsOneWidget);
+    expect(find.text('Yüksek Risk'), findsOneWidget);
   });
 
   testWidgets('a file shared from another app is scanned right away', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({});
     final dir = Directory.systemTemp.createTempSync('ra_share');
     addTearDown(() => dir.deleteSync(recursive: true));
     final file = File('${dir.path}/fatura.pdf.exe')
       ..writeAsBytesSync(utf8.encode('sentetik'));
 
     final share = _FakeShare();
-    final store = _MemoryStore();
-    var requests = 0;
-    String? sentName;
+    final server = FakeServer();
     await tester.pumpWidget(
-      RansomAwareApp(
-        settingsStore: store,
-        home: HomeScreen(
-          settingsStore: store,
-          shareSource: share,
-          buildApi: (s) => RansomAwareApi(
-            baseUrl: s.uri!,
-            client: MockClient((req) async {
-              requests++;
-              sentName = RegExp(r'filename="([^"]+)"')
-                  .firstMatch(req.body)
-                  ?.group(1);
-              return http.Response(
-                jsonEncode(sampleResult()),
-                200,
-                headers: {'content-type': 'application/json; charset=utf-8'},
-              );
-            }),
-          ),
-        ),
-      ),
+      MaterialApp(home: _home(server, shareSource: share)),
     );
     await tester.pumpAndSettle();
 
@@ -144,7 +105,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Yalnızca dosya paylaşılabilir.'), findsOneWidget);
-    expect(requests, 0);
+    expect(server.analyzed, isEmpty);
 
     await tester.runAsync(() async {
       share.onShared!(
@@ -159,12 +120,44 @@ void main() {
     });
     await tester.pumpAndSettle();
 
-    expect(requests, 1);
-    expect(sentName, 'fatura.pdf.exe');
+    expect(server.analyzed, ['fatura.pdf.exe']);
     expect(find.text('Yüksek Risk'), findsOneWidget);
     expect(find.text('Yalnızca dosya paylaşılabilir.'), findsNothing);
 
     await tester.pumpWidget(const SizedBox());
     expect(share.disposed, isTrue);
+  });
+
+  testWidgets('a folder from the right-click menu opens the folder scan', (
+    tester,
+  ) async {
+    final dir = Directory.systemTemp.createTempSync('ra_klasor');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    File('${dir.path}/a.txt').writeAsStringSync('sentetik');
+    final share = _FakeShare();
+    final server = FakeServer();
+    await tester.pumpWidget(
+      MaterialApp(home: _home(server, shareSource: share)),
+    );
+    await tester.pumpAndSettle();
+
+    Future<void> send(SharedFileEvent event) async {
+      await tester.runAsync(() async {
+        share.onShared!(event);
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+      });
+      await tester.pumpAndSettle();
+    }
+
+    await send(SharedFileEvent(id: 1, path: dir.path, isFolder: true));
+    expect(find.textContaining('1 dosya bulundu'), findsOneWidget);
+
+    // Açık klasör taraması başka bir istekle yarıda kesilmez.
+    await send(const SharedFileEvent(id: 2, path: 'x.exe', name: 'x.exe'));
+    expect(find.textContaining('1 dosya bulundu'), findsOneWidget);
+    expect(find.textContaining('klasör taramasını kapatın'), findsOneWidget);
+    expect(server.analyzed, isEmpty);
   });
 }

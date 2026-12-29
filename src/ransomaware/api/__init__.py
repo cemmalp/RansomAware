@@ -5,6 +5,9 @@ Uç noktalar:
 * ``POST /v1/analyze``            : dosya yükle (multipart ``file``) ve analiz et
 * ``GET  /v1/hashes/{sha256}``    : yalnızca özet değeriyle, daha önce incelenmiş dosyanın sonucu
 * ``POST /v1/chat``               : taranmış bir dosya hakkında sohbet asistanına soru sor
+* ``GET/POST /v1/downloads``      : İndirilenler klasörünün izlenmesi (Auto Watch)
+* ``POST /v1/login``, ``/v1/logout`` : oturum aç, oturumu kapat
+* ``GET/POST/DELETE /v1/history`` : giriş yapan kullanıcının kendi geçmişi
 
 Güvenlik ilkeleri:
 * Yüklenen dosya **çalıştırılmaz**; karantinaya uzantısız ve salt okunur yazılır, analiz
@@ -12,6 +15,9 @@ Güvenlik ilkeleri:
 * URL ile analiz API'de bilinçli olarak yoktur: sunucunun istemci adına rastgele adreslere
   istek atması (SSRF) istenmez.
 * Yanıtta sunucu üzerindeki dosya yolları ve dosyadan çıkarılan ham dizgiler yer almaz.
+* ``health`` ve ``login`` dışındaki her istek oturum ister; geçmiş sorguları her zaman
+  oturumdaki kullanıcıyla sınırlıdır.
+* Parolası depoda yazılı örnek hesaplar yalnızca yerel sunucuda çalışır.
 * ``RANSOMAWARE_API_KEY`` ayarlıysa her istekte ``X-API-Key`` başlığı gerekir.
 * Tarayıcıdan gelen istekler (``Origin`` başlığı taşıyanlar) reddedilir: ziyaret edilen bir
   web sitesi kullanıcının tarayıcısı üzerinden yerel sunucuya dosya gönderip ücretli

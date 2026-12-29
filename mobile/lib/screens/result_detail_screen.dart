@@ -4,6 +4,7 @@ import '../api/client.dart';
 import '../api/models.dart';
 import '../format.dart';
 import '../quarantine.dart';
+import '../widgets/layout.dart';
 import '../widgets/quarantine_button.dart';
 import '../widgets/result_view.dart';
 
@@ -15,6 +16,7 @@ class ResultDetailScreen extends StatefulWidget {
     this.onDetailed,
     this.filePath,
     this.quarantineStore,
+    this.onQuarantined,
   });
 
   final AnalysisResult result;
@@ -23,6 +25,7 @@ class ResultDetailScreen extends StatefulWidget {
   /// Dosyanın yolu biliniyorsa (canlı klasör taraması) karantinaya alınabilir.
   final String? filePath;
   final QuarantineStore? quarantineStore;
+  final VoidCallback? onQuarantined;
 
   @override
   State<ResultDetailScreen> createState() => _ResultDetailScreenState();
@@ -55,13 +58,16 @@ class _ResultDetailScreenState extends State<ResultDetailScreen> {
     final store = widget.quarantineStore;
     final path = widget.filePath;
     if (store == null || path == null) return null;
-    if (!_quarantined && !canQuarantine(_result.riskLevel)) return null;
+    if (!_quarantined && !_result.riskLevel.risky) return null;
     return QuarantineButton(
       store: store,
       path: path,
       result: _result,
       enabled: !_busy,
-      onQuarantined: () => setState(() => _quarantined = true),
+      onQuarantined: () {
+        setState(() => _quarantined = true);
+        widget.onQuarantined?.call();
+      },
     );
   }
 
@@ -75,26 +81,37 @@ class _ResultDetailScreenState extends State<ResultDetailScreen> {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            if (date != null) ...[
-              Text(
-                'Analiz zamanı: ${formatDateTime(date)}',
-                style: theme.textTheme.bodySmall,
+            PageWidth(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (date != null) ...[
+                    Text(
+                      'Analiz zamanı: ${formatDateTime(date)}',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                  ResultView(result: _result, quarantine: _quarantineButton()),
+                  if (_error != null) ...[
+                    const SizedBox(height: 16),
+                    ErrorNote(_error!),
+                  ],
+                  if (widget.onDetailed != null &&
+                      !_quarantined &&
+                      _result.details.isEmpty) ...[
+                    const SizedBox(height: 16),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: OutlinedButton(
+                        onPressed: _busy ? null : _runDetailed,
+                        child: Text(_busy ? 'Taranıyor…' : 'Ayrıntılı tara'),
+                      ),
+                    ),
+                  ],
+                ],
               ),
-              const SizedBox(height: 8),
-            ],
-            ResultView(result: _result, quarantine: _quarantineButton()),
-            if (widget.onDetailed != null &&
-                !_quarantined &&
-                _result.details.isEmpty) ...[
-              const SizedBox(height: 16),
-              OutlinedButton.icon(
-                onPressed: _busy ? null : _runDetailed,
-                icon: const Icon(Icons.manage_search),
-                label: Text(_busy ? 'Taranıyor…' : 'Ayrıntılı tara'),
-              ),
-            ],
-            if (_error != null)
-              Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
+            ),
           ],
         ),
       ),

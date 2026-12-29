@@ -96,7 +96,7 @@ void main() {
       ),
     );
     await tester.enterText(find.byType(TextField), 'Neden riskli?');
-    await tester.tap(find.byIcon(Icons.send));
+    await tester.tap(find.byTooltip('Gönder'));
     await tester.pumpAndSettle();
 
     expect(find.text('Asistan şu an yanıt veremedi.'), findsOneWidget);

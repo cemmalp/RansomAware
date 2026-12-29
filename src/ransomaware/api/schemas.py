@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Any, Literal
 
 from fastapi import Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SecretStr
 
+from ransomaware.accounts import HistoryKind
 from ransomaware.agents.chat import Role
 from ransomaware.decision import risk_score
 from ransomaware.details import technical_details
@@ -102,6 +103,38 @@ class ChatIn(BaseModel):
 class ChatOut(BaseModel):
     answer: str
     remaining_questions: int
+
+
+class DownloadGuardIn(BaseModel):
+    enabled: bool
+
+
+class DownloadGuardOut(BaseModel):
+    available: bool
+    enabled: bool
+
+
+class LoginIn(BaseModel):
+    username: str = Field(min_length=1, max_length=100)
+    password: SecretStr = Field(min_length=1, max_length=200)
+
+
+class LoginOut(BaseModel):
+    token: str
+    username: str
+
+
+class HistoryIn(BaseModel):
+    # İndirme kayıtlarını yalnızca sunucu yazar.
+    kind: Literal["scan", "folder"]
+    record: dict[str, Any]
+
+
+class HistoryItemOut(BaseModel):
+    id: int
+    kind: HistoryKind
+    created_at: datetime
+    record: dict[str, Any]
 
 
 class HealthOut(BaseModel):

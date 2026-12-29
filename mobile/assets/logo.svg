@@ -1,19 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="RansomAware">
   <defs>
-    <linearGradient id="shield" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#4C9BFF"/>
-      <stop offset="1" stop-color="#1D4ED8"/>
-    </linearGradient>
+    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#35B26F"/><stop offset="1" stop-color="#146C3F"/></linearGradient>
+    <mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+      <path d="M256 26 L388 54 Q440 66 446 122 C460 288 392 416 256 488 C120 416 52 288 66 122 Q72 66 124 54 Z" fill="#fff"/>
+      <path d="M256 112 L408 176 L408 342 L256 408 L104 342 L104 176 Z M256 112 V0 M256 408 V512 M408 176 L512 114 M408 342 L512 422 M104 176 L0 114 M104 342 L0 422" fill="none" stroke="#000" stroke-width="15" stroke-linejoin="round"/>
+    </mask>
   </defs>
-  <!-- kilit halkası -->
-  <path d="M178 176V120a78 78 0 0 1 156 0v56" fill="none" stroke="#8DB8FF" stroke-width="34"/>
-  <!-- kalkan -->
-  <path d="M256 104 436 176V282c0 104-74 172-180 214C150 454 76 386 76 282V176Z" fill="url(#shield)"/>
-  <path d="M256 104 436 176V282c0 104-74 172-180 214Z" fill="#0B1F4D" fill-opacity=".18"/>
-  <!-- R -->
-  <path d="M140 372V226h44a43 43 0 0 1 0 86h-44M184 312l42 60" fill="none" stroke="#fff" stroke-width="28" stroke-linejoin="round" stroke-linecap="round"/>
-  <!-- A: ortasında anahtar deliği -->
-  <path d="M268 372 322 226 376 372" fill="none" stroke="#fff" stroke-width="28" stroke-linejoin="round" stroke-linecap="round"/>
-  <circle cx="322" cy="332" r="12" fill="#fff"/>
-  <path d="M322 334v38" stroke="#fff" stroke-width="11" stroke-linecap="round"/>
+  <path d="M256 26 L388 54 Q440 66 446 122 C460 288 392 416 256 488 C120 416 52 288 66 122 Q72 66 124 54 Z" fill="#08301F" stroke="#08301F" stroke-width="18" stroke-linejoin="round"/>
+  <path d="M256 26 L388 54 Q440 66 446 122 C460 288 392 416 256 488 C120 416 52 288 66 122 Q72 66 124 54 Z" fill="url(#g)" mask="url(#m)"/>
+  <path d="M128.0 190.0 L209.2 190.0 L234.0 214.8 L234.0 245.6 L211.7 270.4 L238.0 324.0 L198.4 324.0 L169.7 270.4 L161.0 270.4 L161.0 324.0 L128.0 324.0 Z M161.0 219.0 L193.6 219.0 L201.0 226.5 L201.0 233.9 L193.6 241.4 L161.0 241.4 Z M297.5 190.0 L334.5 190.0 L384.0 324.0 L347.0 324.0 L337.1 297.2 L294.9 297.2 L285.0 324.0 L248.0 324.0 Z M316.0 240.0 L327.2 270.4 L304.8 270.4 Z" fill="#fff" fill-rule="evenodd"/>
 </svg>

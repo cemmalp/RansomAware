@@ -2,24 +2,35 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-/// 1-100 arası şüphe puanını dolan bir halka içinde gösterir; renkli sonuç kartı için beyazdır.
+/// 1-100 arası puanı dolan bir halka içinde gösterir.
 class ScoreRing extends StatelessWidget {
-  const ScoreRing({super.key, required this.score, this.size = 84});
+  const ScoreRing({
+    super.key,
+    required this.score,
+    required this.color,
+    this.size = 76,
+    this.label = 'Şüphe puanı',
+  });
 
   final int score;
+  final Color color;
   final double size;
+
+  /// Ekran okuyucuya puanın adı.
+  final String label;
 
   @override
   Widget build(BuildContext context) {
+    final track = Theme.of(context).colorScheme.surfaceContainerHighest;
     return Semantics(
-      label: 'Şüphe puanı 100 üzerinden $score',
+      label: '$label 100 üzerinden $score',
       excludeSemantics: true,
       child: TweenAnimationBuilder<double>(
         tween: Tween(begin: 0, end: score.toDouble()),
-        duration: const Duration(milliseconds: 900),
+        duration: const Duration(milliseconds: 700),
         curve: Curves.easeOutCubic,
         builder: (context, value, _) => CustomPaint(
-          painter: _RingPainter(value / 100),
+          painter: _RingPainter(value / 100, color, track),
           child: SizedBox.square(
             dimension: size,
             child: Center(
@@ -27,9 +38,10 @@ class ScoreRing extends StatelessWidget {
                 '${value.round()}',
                 textScaler: TextScaler.noScaling, // halkadan taşmasın
                 style: TextStyle(
-                  color: Colors.white,
-                  fontSize: size * 0.36,
-                  fontWeight: FontWeight.bold,
+                  fontSize: size * 0.34,
+                  fontWeight: FontWeight.w600,
+                  height: 1,
+                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
             ),
@@ -41,29 +53,85 @@ class ScoreRing extends StatelessWidget {
 }
 
 class _RingPainter extends CustomPainter {
-  const _RingPainter(this.fraction);
+  const _RingPainter(this.fraction, this.color, this.track);
 
   final double fraction;
+  final Color color;
+  final Color track;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final width = size.width * 0.1;
+    final width = size.width * 0.085;
     final rect = (Offset.zero & size).deflate(width / 2);
     final paint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = width
-      ..strokeCap = StrokeCap.round
-      ..color = Colors.white30;
+      ..color = track;
     canvas.drawArc(rect, 0, 2 * math.pi, false, paint);
     canvas.drawArc(
       rect,
       -math.pi / 2,
       2 * math.pi * fraction,
       false,
-      paint..color = Colors.white,
+      paint..color = color,
     );
   }
 
   @override
-  bool shouldRepaint(_RingPainter old) => old.fraction != fraction;
+  bool shouldRepaint(_RingPainter old) =>
+      old.fraction != fraction || old.color != color || old.track != track;
+}
+
+/// Puanın dört karar aralığından hangisine düştüğünü gösterir.
+class ScoreScale extends StatelessWidget {
+  const ScoreScale({super.key, required this.score, required this.color});
+
+  final int score;
+  final Color color;
+
+  /// Sunucudaki `SCORE_BANDS` ile aynıdır.
+  static const bands = [
+    ('Güvenli', 1, 19),
+    ('Belirsiz', 20, 49),
+    ('Şüpheli', 50, 79),
+    ('Yüksek Risk', 80, 100),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Semantics(
+      label: 'Puan aralıkları',
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final (i, (name, from, to)) in bands.indexed) ...[
+            if (i > 0) const SizedBox(width: 4),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    height: 4,
+                    color: score >= from && score <= to
+                        ? color
+                        : theme.colorScheme.surfaceContainerHighest,
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    '$name\n$from-$to',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: score >= from && score <= to
+                          ? theme.colorScheme.onSurface
+                          : theme.hintColor,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
 }

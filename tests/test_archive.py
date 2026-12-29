@@ -37,7 +37,8 @@ _DANGEROUS = b"vssadmin delete shadows /all\r\nformat d:"
     ("files", "expected"),
     [
         (_CLEAN, RiskLevel.SAFE),
-        ({**_CLEAN, "a.py": b"import os"}, RiskLevel.UNCERTAIN),
+        ({**_CLEAN, "a.py": b"import os"}, RiskLevel.SAFE),
+        ({**_CLEAN, "a.py": b"exec(x)"}, RiskLevel.UNCERTAIN),
         ({**_CLEAN, "fatura.pdf.exe": b"x"}, RiskLevel.SUSPICIOUS),
         ({**_CLEAN, "a.bat": _DANGEROUS}, RiskLevel.HIGH_RISK),
         ({"ic.zip": _zip(_CLEAN)}, RiskLevel.SAFE),

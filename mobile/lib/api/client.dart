@@ -21,16 +21,24 @@ class ApiException implements Exception {
 ///
 /// Dosya telefonda incelenmez veya açılmaz; baytları olduğu gibi sunucuya gönderilir.
 class RansomAwareApi {
-  RansomAwareApi({required Uri baseUrl, String? apiKey, http.Client? client})
-    : _base = baseUrl,
-      _apiKey = (apiKey == null || apiKey.isEmpty) ? null : apiKey,
-      _client = client ?? http.Client();
+  RansomAwareApi({
+    required Uri baseUrl,
+    String? apiKey,
+    this._token,
+    http.Client? client,
+  }) : _base = baseUrl,
+       _apiKey = (apiKey == null || apiKey.isEmpty) ? null : apiKey,
+       _client = client ?? http.Client();
 
   final Uri _base;
   final String? _apiKey;
+  final String? _token;
   final http.Client _client;
 
-  static const _healthTimeout = Duration(seconds: 10);
+  /// Sunucu oturumu kabul etmediğinde çağrılır; uygulama giriş ekranına döner.
+  void Function()? onSessionExpired;
+
+  static const _shortTimeout = Duration(seconds: 10);
 
   /// Ajanlı analiz birkaç dakika sürebilir.
   static const _analyzeTimeout = Duration(minutes: 6);
@@ -39,9 +47,10 @@ class RansomAwareApi {
 
   Map<String, String> get _headers => {
     if (_apiKey != null) 'X-API-Key': _apiKey,
+    if (_token != null) 'Authorization': 'Bearer $_token',
   };
 
-  Uri _uri(String path, [Map<String, String>? query]) => _base.replace(
+  Uri _uri(String path, [Map<String, dynamic>? query]) => _base.replace(
     path: '${_base.path.replaceAll(RegExp(r'/+$'), '')}$path',
     queryParameters: query,
   );
@@ -49,7 +58,7 @@ class RansomAwareApi {
   Future<void> health() async {
     final resp = await _send(
       () => _client.get(_uri('/v1/health'), headers: _headers),
-      _healthTimeout,
+      _shortTimeout,
     );
     _check(resp);
   }
@@ -79,27 +88,92 @@ class RansomAwareApi {
     required AnalysisResult result,
     required List<ChatMessage> messages,
   }) async {
-    final body = jsonEncode({
+    final resp = await _post('/v1/chat', {
       'sha256': result.sha256,
       'risk_level': result.riskLevel.wire,
       'explanation': result.explanation,
       'messages': [for (final m in messages) m.toJson()],
+    }, timeout: _chatTimeout);
+    return ChatReply.fromJson(_decode(resp));
+  }
+
+  // ---------------------------------------------------------------- hesap
+
+  Future<Session> login(String username, String password) async {
+    final resp = await _post('/v1/login', {
+      'username': username,
+      'password': password,
     });
+    return Session.fromJson(_decode(resp));
+  }
+
+  Future<void> logout() => _post('/v1/logout', const {});
+
+  /// Giriş yapan kullanıcının kayıtları; en yeni başta. [kinds]: scan, folder, download.
+  Future<List<Map<String, dynamic>>> history(Iterable<String> kinds) async {
     final resp = await _send(
-      () => _client.post(
-        _uri('/v1/chat'),
-        headers: {..._headers, 'Content-Type': 'application/json'},
-        body: body,
-      ),
-      _chatTimeout,
+      () =>
+          _client.get(_uri('/v1/history', {'kind': kinds}), headers: _headers),
+      _shortTimeout,
     );
     _check(resp);
-    return ChatReply.fromJson(_decode(resp));
+    final body = jsonDecode(utf8.decode(resp.bodyBytes));
+    return [
+      for (final item in body as List<dynamic>) item as Map<String, dynamic>,
+    ];
+  }
+
+  Future<void> addHistory(String kind, Map<String, dynamic> record) =>
+      _post('/v1/history', {'kind': kind, 'record': record});
+
+  Future<void> removeHistory(int id) => _delete(_uri('/v1/history/$id'));
+
+  Future<void> clearHistory(Iterable<String> kinds) =>
+      _delete(_uri('/v1/history', {'kind': kinds}));
+
+  // ---------------------------------------------------------------- Auto Watch
+
+  Future<AutoWatchStatus> autoWatch() async {
+    final resp = await _send(
+      () => _client.get(_uri('/v1/downloads'), headers: _headers),
+      _shortTimeout,
+    );
+    _check(resp);
+    return AutoWatchStatus.fromJson(_decode(resp));
+  }
+
+  /// İlk açılışta sunucu modeli yüklediği için daha uzun beklenir.
+  Future<AutoWatchStatus> setAutoWatch(bool enabled) async {
+    final resp = await _post('/v1/downloads', {
+      'enabled': enabled,
+    }, timeout: const Duration(minutes: 1));
+    return AutoWatchStatus.fromJson(_decode(resp));
   }
 
   void close() => _client.close();
 
   // ---------------------------------------------------------------- yardımcılar
+
+  Future<http.Response> _post(
+    String path,
+    Map<String, dynamic> body, {
+    Duration timeout = _shortTimeout,
+  }) async {
+    final resp = await _send(
+      () => _client.post(
+        _uri(path),
+        headers: {..._headers, 'Content-Type': 'application/json'},
+        body: jsonEncode(body),
+      ),
+      timeout,
+    );
+    _check(resp);
+    return resp;
+  }
+
+  Future<void> _delete(Uri uri) async => _check(
+    await _send(() => _client.delete(uri, headers: _headers), _shortTimeout),
+  );
 
   Future<http.Response> _send(
     Future<http.Response> Function() call,
@@ -122,8 +196,12 @@ class RansomAwareApi {
 
   void _check(http.Response resp) {
     if (resp.statusCode >= 200 && resp.statusCode < 300) return;
+    // Sunucu bu başlığı yalnızca oturum hatasında gönderir; API anahtarı hatasında göndermez.
+    if (resp.statusCode == 401 && resp.headers['www-authenticate'] != null) {
+      onSessionExpired?.call();
+    }
     final message = switch (resp.statusCode) {
-      401 => 'API anahtarı geçersiz veya eksik.',
+      401 => _detail(resp) ?? 'API anahtarı geçersiz veya eksik.',
       413 => 'Dosya sunucunun kabul ettiği boyut sınırını aşıyor.',
       _ => _detail(resp) ?? 'Sunucu hatası (${resp.statusCode}).',
     };

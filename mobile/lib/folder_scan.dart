@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 
 import 'api/client.dart';
@@ -80,6 +82,17 @@ Future<FolderListing> listFolder(String root, {int maxFiles = 500}) async {
 String folderName(String path) => path
     .split(RegExp(r'[/\\]'))
     .lastWhere((part) => part.isNotEmpty, orElse: () => path);
+
+/// Klasörü sonraki taramalarda tanımak için bilgisayar adı ve tam yolun özeti.
+/// Sunucuya yolun kendisi gönderilmez.
+String folderIdOf(String path) {
+  var normal = Directory(path).absolute.path;
+  if (Platform.isWindows) normal = normal.replaceAll('/', r'\').toLowerCase();
+  while (normal.length > 1 && normal.endsWith(Platform.pathSeparator)) {
+    normal = normal.substring(0, normal.length - 1);
+  }
+  return '${sha256.convert(utf8.encode('${Platform.localHostname}\n$normal'))}';
+}
 
 String _relative(String path, String root) {
   if (!path.startsWith(root)) return path;

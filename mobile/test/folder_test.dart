@@ -10,9 +10,10 @@ import 'package:ransomaware_mobile/api/models.dart';
 import 'package:ransomaware_mobile/folder_scan.dart';
 import 'package:ransomaware_mobile/history.dart';
 import 'package:ransomaware_mobile/screens/folder_screen.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:ransomaware_mobile/widgets/folder_results.dart';
 
 import 'api_test.dart' show sampleResult;
+import 'fake_server.dart';
 
 /// Dosya adına göre sonuç döndüren sahte sunucu.
 RansomAwareApi _api({int? failWith, bool offline = false}) => RansomAwareApi(
@@ -42,9 +43,10 @@ RansomAwareApi _api({int? failWith, bool offline = false}) => RansomAwareApi(
 
 void main() {
   late Directory dir;
+  late HistoryStore history;
 
   setUp(() {
-    SharedPreferences.setMockInitialValues({});
+    history = FakeServer().historyOf('ayse');
     dir = Directory.systemTemp.createTempSync('ra_folder');
     Directory('${dir.path}/alt').createSync();
     for (final n in ['a.txt', 'bozuk.txt', 'alt/zararli.exe']) {
@@ -109,7 +111,7 @@ void main() {
           home: FolderScreen(
             path: dir.path,
             createApi: _api,
-            historyStore: const HistoryStore(),
+            historyStore: history,
           ),
         ),
       ),
@@ -118,9 +120,18 @@ void main() {
     expect(find.textContaining('Yüksek Risk'), findsNothing);
 
     await settle(() => tester.tap(find.text('Taramayı başlat')));
+    // Tarama bitince özet açılır.
+    expect(find.text('Tarama özeti'), findsOneWidget);
+    expect(find.text('Bu klasörde tehlikeli dosya var'), findsOneWidget);
+    expect(find.text('Önce bunlara bakın'), findsOneWidget);
+    final summary = tester.widget<RiskSummary>(find.byType(RiskSummary));
+    expect(summary.count(RiskLevel.highRisk), 1);
+    expect(summary.count(RiskLevel.safe), 2);
+
+    await tester.tap(find.text('Bütün dosyaları göster'));
+    await tester.pumpAndSettle();
     expect(find.text('Tarama bitti: 3 dosya'), findsOneWidget);
-    expect(find.text('Yüksek Risk: 1'), findsOneWidget);
-    expect(find.text('Güvenli: 2'), findsOneWidget);
+    expect(find.text('Özete dön'), findsOneWidget);
 
     await tester.tap(find.text('a.txt'));
     await tester.pumpAndSettle();
@@ -129,7 +140,8 @@ void main() {
     await settle(() => tester.tap(find.text('Ayrıntılı tara')));
     expect(find.text('Metin dosyası'), findsOneWidget);
 
-    final record = (await const HistoryStore().loadFolders()).single;
+    final record =
+        (await history.load({HistoryKind.folder})).single.entry as FolderRecord;
     expect(record.name, folderName(dir.path));
     expect(record.complete, isTrue);
     expect(record.files.first.path, endsWith('zararli.exe'));
