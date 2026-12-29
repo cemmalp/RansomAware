@@ -81,8 +81,11 @@ class _LoginScreenState extends State<LoginScreen> {
       session = await enter(_name.text.trim(), _password.text);
     } on ApiException catch (e) {
       error = e.message;
+      // 403: sunucu bu adresten gelen isteği kabul etmiyor.
       serverProblem =
-          e.statusCode == null || e.message.contains('API anahtarı');
+          e.statusCode == null ||
+          e.statusCode == 403 ||
+          e.message.contains('API anahtarı');
     } catch (_) {
       error = 'Sunucudan beklenmeyen yanıt geldi.';
     } finally {

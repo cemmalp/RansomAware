@@ -19,6 +19,9 @@ class FakeServer {
 
   bool down = false;
   bool sessionsValid = true;
+
+  /// Sunucu istemcinin kullandığı adresi kabul etmiyor.
+  bool refusesHost = false;
   bool watchAvailable = true;
   bool watching = false;
 
@@ -52,6 +55,7 @@ class FakeServer {
   Future<http.Response> _handle(http.Request req) async {
     if (down) throw http.ClientException('refused');
     requests.add(req);
+    if (refusesHost) return _json({'detail': 'Yalnızca yerel bağlantı.'}, 403);
     final path = req.url.path;
     if (path == '/v1/login') {
       final body = jsonDecode(req.body) as Map<String, dynamic>;

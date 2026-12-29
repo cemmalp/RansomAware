@@ -18,6 +18,7 @@ import java.util.concurrent.Executors
  */
 class MainActivity : FlutterActivity() {
     private var channel: MethodChannel? = null
+    private var folders: FolderReader? = null
     private var pending: Map<String, Any>? = null
     private var nextId = 0L
     private val io = Executors.newSingleThreadExecutor()
@@ -34,6 +35,7 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
+        folders = FolderReader(flutterEngine.dartExecutor.binaryMessenger, contentResolver, cacheDir)
         handle(intent)
     }
 
@@ -44,6 +46,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         io.shutdown()
+        folders?.close()
         super.onDestroy()
     }
 
@@ -96,24 +99,7 @@ class MainActivity : FlutterActivity() {
         dir.deleteRecursively()
         dir.mkdirs()
         val target = File(dir, name)
-        var size = 0L
-        val input = contentResolver.openInputStream(uri) ?: throw IllegalStateException("akış yok")
-        input.use { src ->
-            target.outputStream().use { out ->
-                val buf = ByteArray(64 * 1024)
-                while (true) {
-                    val n = src.read(buf)
-                    if (n < 0) break
-                    size += n
-                    if (size > MAX_BYTES) {
-                        out.close()
-                        target.delete()
-                        throw TooLargeException()
-                    }
-                    out.write(buf, 0, n)
-                }
-            }
-        }
+        val size = contentResolver.copyLimited(uri, target)
         return mapOf("path" to target.absolutePath, "name" to name, "size" to size)
     }
 
@@ -124,11 +110,8 @@ class MainActivity : FlutterActivity() {
         null
     } ?: uri.lastPathSegment
 
-    private class TooLargeException : Exception()
-
     companion object {
         private const val CHANNEL = "dev.ransomaware/share"
-        private const val MAX_BYTES = 256L * 1024 * 1024 // sunucudaki sınırla aynı
 
         /** Gönderen uygulamanın verdiği addan yol parçalarını ve görünmez karakterleri atar. */
         fun safeName(raw: String?): String {

@@ -7,6 +7,7 @@ import '../link_check.dart';
 import '../widgets/layout.dart';
 import '../widgets/mode_picker.dart';
 import '../widgets/result_view.dart';
+import '../widgets/risk_style.dart';
 import '../widgets/turtle_progress.dart';
 import 'chat_screen.dart';
 
@@ -139,6 +140,50 @@ class _LinkScreenState extends State<LinkScreen> {
   };
 }
 
+/// İndirme olmadığı için fidye yazılımı riski de yoktur; ancak sayfanın kendisi incelenmediğinden
+/// "Güvenli" kararı verilmez, sahte bir giriş ekranı da bu sonucu alır.
+class _NoDownload extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final type = Theme.of(context).textTheme;
+    final style = RiskStyle.of(RiskLevel.safe);
+    final color = style.color(context);
+    return Panel(
+      padding: const EdgeInsets.all(20),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(style.icon, size: 28, color: color),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Dosya indirmiyor',
+                  style: type.titleLarge?.copyWith(color: color),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'Bu bir indirme linki değil, web sayfası açıyor. Dosya '
+                  'inmediği için fidye yazılımı riski görünmüyor.',
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Sayfanın sahte olup olmadığı kontrol edilmedi. Parola veya '
+                  'kart bilgisi girmeden önce site adına bakın. Sayfadaki '
+                  'indirme düğmesinin linkini ayrıca kontrol edebilirsiniz.',
+                  style: type.bodySmall,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _LinkResultView extends StatelessWidget {
   const _LinkResultView({required this.result, required this.onAsk});
 
@@ -165,15 +210,7 @@ class _LinkResultView extends StatelessWidget {
         if (analysis != null)
           ResultView(result: analysis, onAsk: () => onAsk(analysis))
         else
-          const Panel(
-            child: EmptyNote(
-              title: 'Bu bağlantı dosya indirmiyor',
-              text:
-                  'Bir web sayfası açıyor. Sayfanın kendisi (ör. sahte bir giriş '
-                  'ekranı olup olmadığı) kontrol edilmedi. Sayfada bir indirme '
-                  'düğmesi varsa onun bağlantısını kopyalayıp kontrol edin.',
-            ),
-          ),
+          _NoDownload(),
       ],
     );
   }

@@ -23,12 +23,11 @@ Future<PickedFile?> pickWithSystemPicker() async {
   return PickedFile(path: path, name: f.name, size: await f.length() ?? 0);
 }
 
-/// Android'de seçilen klasör `content://` adresidir ve dosya sistemi gibi listelenemez.
+/// Klasör yolu; Android'de `content://` adresi (bkz. `FolderSource`).
 Future<String?> pickFolderWithSystemPicker() async {
   final uri = await FilePicker.pickDirectory();
   if (uri == null) return null;
-  if (!uri.isScheme('file')) {
-    throw UnsupportedError('Klasör listelenemiyor: ${uri.scheme}');
-  }
-  return uri.toFilePath();
+  if (uri.isScheme('file')) return uri.toFilePath();
+  if (uri.isScheme('content')) return uri.toString();
+  throw UnsupportedError('Klasör listelenemiyor: ${uri.scheme}');
 }

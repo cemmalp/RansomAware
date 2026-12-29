@@ -153,7 +153,7 @@ def test_browser_requests_are_rejected(settings: Settings) -> None:
 def test_foreign_host_is_rejected_when_local(settings: Settings) -> None:
     client = _client(settings)
     assert client.get("/v1/health", headers={"Host": "kotu-site.example"}).status_code == 403
-    for host in ("127.0.0.1:8000", "localhost", "[::1]:8000"):
+    for host in ("127.0.0.1:8000", "10.0.2.2:8000", "localhost", "[::1]:8000"):
         assert client.get("/v1/health", headers={"Host": host}).status_code == 200
 
 

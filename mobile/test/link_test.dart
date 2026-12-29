@@ -83,7 +83,8 @@ void main() {
       });
     await _openLinks(tester, server);
     await _check(tester, 'a.example');
-    expect(find.text('Bu bağlantı dosya indirmiyor'), findsOneWidget);
+    expect(find.text('Dosya indirmiyor'), findsOneWidget);
+    expect(find.textContaining('indirme linki değil'), findsOneWidget);
     for (final level in RiskLevel.values) {
       expect(find.text(level.label), findsNothing);
     }

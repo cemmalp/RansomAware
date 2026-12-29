@@ -21,9 +21,11 @@ Fidye yazılımları çoğunlukla e-posta ekleri, mesajlaşma uygulamaları ve i
 ## Neler yapabiliyor?
 
 - **Dosya ve klasör tarama:** Program, belge, PDF, komut dosyası ve ZIP arşivleri açılmadan incelenir.
+  Klasör tarama telefonda da çalışır; uygulama yalnızca seçilen klasörü görebilir.
 - **Link kontrolü:** Bağlantıdaki dosya kullanıcının bilgisayarına inmeden, ayrı bir sanal makinede indirilip
   çalıştırılmadan incelenir. Başka siteye yönlendirme, şifresiz bağlantı ve taklit olabilecek site adları
-  için uyarı verilir. Web sayfalarının kendisi (ör. sahte giriş ekranı) değerlendirilmez.
+  için uyarı verilir. Web sayfası açan linkte "Dosya indirmiyor" yazılır;
+  sayfanın kendisi (ör. sahte giriş ekranı) değerlendirilmez.
 - **Şüphe puanı:** Karar, renkli bir halka içinde 1-100 arası puanla gösterilir.
 
   | Puan | Karar |

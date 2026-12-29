@@ -19,7 +19,9 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from ransomaware.accounts import Session
 
-LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "[::1]"})
+# 10.0.2.2, Android emülatörünün üzerinde çalıştığı bilgisayara verdiği addır. Sunucu yine yalnızca
+# bu bilgisayarı dinler; sayı biçimindeki adres DNS ile taklit edilemez.
+LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "[::1]", "10.0.2.2"})
 
 # Giriş yapmadan ulaşılabilen uçlar; gövdeleri de küçük tutulur.
 _OPEN_PATHS = frozenset({"/v1/health", "/v1/login", "/v1/register"})

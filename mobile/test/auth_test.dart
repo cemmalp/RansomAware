@@ -66,6 +66,11 @@ void main() {
     expect(find.text('Ayarlar'), findsNothing);
     expect(find.text('Sunucu ayarları'), findsNothing);
 
+    server.refusesHost = true;
+    await login(tester, 'ayse', 'ayse-parola');
+    expect(find.text('Sunucu ayarları'), findsOneWidget);
+    server.refusesHost = false;
+
     // Adres yanlışsa giriş yapılamaz; ayarlara yalnızca o zaman buradan ulaşılır.
     server.down = true;
     await login(tester, 'ayse', 'ayse-parola');

@@ -2,12 +2,14 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:ransomaware_mobile/api/client.dart';
 import 'package:ransomaware_mobile/api/models.dart';
 import 'package:ransomaware_mobile/folder_scan.dart';
+import 'package:ransomaware_mobile/folder_source.dart';
 import 'package:ransomaware_mobile/history.dart';
 import 'package:ransomaware_mobile/screens/folder_screen.dart';
 import 'package:ransomaware_mobile/widgets/folder_results.dart';
@@ -54,6 +56,59 @@ void main() {
     }
   });
   tearDown(() => dir.deleteSync(recursive: true));
+
+  test('an Android folder is read through temporary copies', () async {
+    const uri = 'content://ornek/tree/primary%3ADownload%2FFaturalar';
+    final copies = <String>[];
+    final messenger =
+        TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(AndroidFolder.channel, (call) async {
+      final args = call.arguments as Map<Object?, Object?>;
+      if (call.method == 'list') {
+        expect(args['uri'], uri);
+        return {
+          'files': [
+            for (final path in ['zararli.exe', 'alt/a.txt', 'dev.iso'])
+              {'uri': '$uri/document/$path', 'path': path, 'size': 8},
+          ],
+          'unreadable': 1,
+          'truncated': false,
+        };
+      }
+      if ('${args['uri']}'.endsWith('.iso')) {
+        throw PlatformException(code: 'too_large');
+      }
+      final copy = '${dir.path}/kopya${copies.length}';
+      File(copy).writeAsStringSync('sentetik');
+      copies.add(copy);
+      return copy;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(AndroidFolder.channel, null),
+    );
+
+    expect(folderName(uri), 'Faturalar');
+    expect(folderIdOf(uri), isNot(folderIdOf('$uri%2FEski')));
+    final source = FolderSource.of(uri);
+    final listing = await source.list(uri);
+    expect(listing.unreadable, 1);
+
+    final scanner = FolderScanner(
+      api: _api(),
+      files: listing.files,
+      source: source,
+    );
+    await scanner.run();
+    // Sunucuya geçici kopyanın değil, dosyanın kendi adı gönderilir.
+    expect(scanner.sorted.first.result!.fileName, 'zararli.exe');
+    expect(scanner.count(RiskLevel.safe), 1);
+    expect(
+      scanner.sorted.singleWhere((s) => s.error != null).error,
+      'Dosya çok büyük.',
+    );
+    expect(copies, hasLength(2));
+    expect(copies.where((c) => File(c).existsSync()), isEmpty);
+  });
 
   test('lists sub folders and respects the limit', () async {
     final all = await listFolder(dir.path);

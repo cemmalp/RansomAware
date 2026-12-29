@@ -6,6 +6,7 @@ import '../api/client.dart';
 import '../api/models.dart';
 import '../folder_comparison.dart';
 import '../folder_scan.dart';
+import '../folder_source.dart';
 import '../format.dart';
 import '../history.dart';
 import '../quarantine.dart';
@@ -38,6 +39,7 @@ class FolderScreen extends StatefulWidget {
 }
 
 class _FolderScreenState extends State<FolderScreen> {
+  late final _source = FolderSource.of(widget.path);
   FolderListing? _listing;
   FolderScanner? _scanner;
 
@@ -55,7 +57,7 @@ class _FolderScreenState extends State<FolderScreen> {
   @override
   void initState() {
     super.initState();
-    listFolder(widget.path).then((l) {
+    _source.list(widget.path).then((l) {
       if (mounted) setState(() => _listing = l);
     });
   }
@@ -70,6 +72,7 @@ class _FolderScreenState extends State<FolderScreen> {
     final scanner = FolderScanner(
       api: widget.createApi(),
       files: _listing!.files,
+      source: _source,
     );
     setState(() => _scanner = scanner);
     final clock = Stopwatch()..start();
@@ -188,10 +191,10 @@ class _FolderScreenState extends State<FolderScreen> {
   Future<AnalysisResult> _detailed(FolderFile file) async {
     final api = widget.createApi();
     try {
-      return await api.analyzeFile(
-        file.path,
-        fileName: file.name,
-        mode: AnalysisMode.dual,
+      return await _source.read(
+        file,
+        (path) =>
+            api.analyzeFile(path, fileName: file.name, mode: AnalysisMode.dual),
       );
     } finally {
       api.close();

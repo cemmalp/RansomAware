@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 
 import 'api/client.dart';
 import 'api/models.dart';
+import 'folder_source.dart';
 
 class FolderFile {
   const FolderFile({
@@ -79,14 +80,19 @@ Future<FolderListing> listFolder(String root, {int maxFiles = 500}) async {
 }
 
 /// Tam yoldan klasör adı; sürücünün kendisi seçildiyse `D:` gibi.
-String folderName(String path) => path
-    .split(RegExp(r'[/\\]'))
-    .lastWhere((part) => part.isNotEmpty, orElse: () => path);
+String folderName(String path) {
+  if (AndroidFolder.handles(path)) return AndroidFolder.nameOf(path);
+  return path
+      .split(RegExp(r'[/\\]'))
+      .lastWhere((part) => part.isNotEmpty, orElse: () => path);
+}
 
 /// Klasörü sonraki taramalarda tanımak için bilgisayar adı ve tam yolun özeti.
 /// Sunucuya yolun kendisi gönderilmez.
 String folderIdOf(String path) {
-  var normal = Directory(path).absolute.path;
+  var normal = AndroidFolder.handles(path)
+      ? path
+      : Directory(path).absolute.path;
   if (Platform.isWindows) normal = normal.replaceAll('/', r'\').toLowerCase();
   while (normal.length > 1 && normal.endsWith(Platform.pathSeparator)) {
     normal = normal.substring(0, normal.length - 1);
@@ -110,10 +116,16 @@ class ScannedFile {
 
 /// Klasördeki dosyaları sırayla sunucuya gönderir ve sonuçları toplar.
 class FolderScanner extends ChangeNotifier {
-  FolderScanner({required this.api, required this.files, this.concurrency = 3});
+  FolderScanner({
+    required this.api,
+    required this.files,
+    this.source = const LocalFolder(),
+    this.concurrency = 3,
+  });
 
   final RansomAwareApi api;
   final List<FolderFile> files;
+  final FolderSource source;
 
   final int concurrency;
 
@@ -169,10 +181,13 @@ class FolderScanner extends ChangeNotifier {
     while (!_cancelled && fatalError == null && _next < files.length) {
       final file = files[_next++];
       try {
-        final result = await api.analyzeFile(
-          file.path,
-          fileName: file.name,
-          mode: AnalysisMode.model,
+        final result = await source.read(
+          file,
+          (path) => api.analyzeFile(
+            path,
+            fileName: file.name,
+            mode: AnalysisMode.model,
+          ),
         );
         _done.add(ScannedFile(file, result: result));
       } on ApiException catch (e) {
@@ -182,6 +197,8 @@ class FolderScanner extends ChangeNotifier {
         } else {
           _done.add(ScannedFile(file, error: e.message));
         }
+      } on UnreadableFile catch (e) {
+        _done.add(ScannedFile(file, error: e.message));
       } on FileSystemException {
         _done.add(ScannedFile(file, error: 'Dosya okunamadı.'));
       } catch (_) {
