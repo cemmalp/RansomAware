@@ -24,6 +24,8 @@ from typing import Any
 
 MIN_PASSWORD = 8
 MAX_PASSWORD = 128
+# Uygulamadan açılabilecek hesaplarla veritabanı sınırsız büyütülemez.
+MAX_USERS = 100
 _NAME = re.compile(r"[a-z0-9_.-]{3,30}")
 
 _SESSION_S = 30 * 24 * 3600
@@ -68,6 +70,14 @@ class AccountError(Exception):
     """Kullanıcıya gösterilebilecek hesap hatası."""
 
 
+class NameTakenError(AccountError):
+    """Kullanıcı adı başka bir hesapta kullanılıyor."""
+
+
+class WrongPasswordError(AccountError):
+    """Parola değiştirilirken şu anki parola yanlış yazıldı."""
+
+
 class LoginLockedError(AccountError):
     """Çok fazla yanlış deneme yapıldı."""
 
@@ -106,10 +116,10 @@ class AccountStore:
         name = _normalize(name)
         if not _NAME.fullmatch(name):
             raise AccountError(
-                "Kullanıcı adı 3-30 karakter olmalı; harf (a-z), rakam, nokta, tire içerebilir."
+                "Kullanıcı adı 3-30 karakter olmalı; yalnızca a-z harfleri (ş, ğ, ı gibi harfler"
+                " olmaz), rakam, nokta, tire ve alt çizgi içerebilir."
             )
-        if not MIN_PASSWORD <= len(password) <= MAX_PASSWORD:
-            raise AccountError(f"Parola {MIN_PASSWORD}-{MAX_PASSWORD} karakter olmalı.")
+        _check_password(name, password)
         try:
             with self._db() as db:
                 db.execute(
@@ -117,7 +127,49 @@ class AccountStore:
                     (name, _hash_password(password), int(demo)),
                 )
         except sqlite3.IntegrityError as exc:
-            raise AccountError(f"Bu kullanıcı zaten var: {name}") from exc
+            raise NameTakenError(f"Bu kullanıcı adı alınmış: {name}") from exc
+
+    def register(self, name: str, password: str) -> None:
+        """Uygulamadan hesap açar; toplam hesap sayısı sınırlıdır."""
+        if len(self.users()) >= MAX_USERS:
+            raise AccountError("Bu sunucuda daha fazla hesap açılamıyor.")
+        self.add_user(name, password)
+
+    def change_password(self, session: Session, current: str, new: str) -> None:
+        """Şu anki parolayı doğrular ve hesabın diğer oturumlarını kapatır.
+
+        Yanlış denemeler giriş denemeleriyle birlikte sayılır; açık kalmış bir oturumla parola
+        tahmin edilemez.
+        """
+        self._check_lock(session.username)
+        with self._db() as db:
+            row = db.execute(
+                "SELECT password FROM users WHERE id = ?", (session.user_id,)
+            ).fetchone()
+        if row is None or not _password_matches(current, row[0]):
+            self._count_failure(session.username)
+            raise WrongPasswordError("Şu anki parola yanlış.")
+        if new == current:
+            raise AccountError("Yeni parola eskisinden farklı olmalı.")
+        self._set_password(session.username, new, keep_session=session.key)
+
+    def reset_password(self, name: str, new: str) -> bool:
+        """Parolayı eskisini sormadan değiştirir ve bütün oturumları kapatır (komut satırı)."""
+        return self._set_password(_normalize(name), new)
+
+    def _set_password(self, name: str, password: str, *, keep_session: str = "") -> bool:
+        _check_password(name, password)
+        with self._db() as db:
+            done = db.execute(
+                "UPDATE users SET password = ? WHERE name = ?", (_hash_password(password), name)
+            )
+            db.execute(
+                "DELETE FROM sessions WHERE token_hash != ?"
+                " AND user_id = (SELECT id FROM users WHERE name = ?)",
+                (keep_session, name),
+            )
+        self._clear_failures(name)
+        return done.rowcount > 0
 
     def remove_user(self, name: str) -> bool:
         """Hesabı, oturumlarını ve geçmişini siler."""
@@ -145,8 +197,7 @@ class AccountStore:
         if row is None or not correct or (row[2] and not self._allow_demo):
             self._count_failure(name)
             return None
-        with self._failures_lock:
-            self._failures.pop(name, None)
+        self._clear_failures(name)
 
         token = secrets.token_urlsafe(32)
         now = time.time()
@@ -231,6 +282,10 @@ class AccountStore:
             if count >= _MAX_FAILURES and time.monotonic() - since < _LOCK_S:
                 raise LoginLockedError("Çok fazla yanlış deneme. Biraz bekleyip tekrar deneyin.")
 
+    def _clear_failures(self, name: str) -> None:
+        with self._failures_lock:
+            self._failures.pop(name, None)
+
     def _count_failure(self, name: str) -> None:
         now = time.monotonic()
         with self._failures_lock:
@@ -242,6 +297,13 @@ class AccountStore:
 
 def _normalize(name: str) -> str:
     return name.strip().lower()
+
+
+def _check_password(name: str, password: str) -> None:
+    if not MIN_PASSWORD <= len(password) <= MAX_PASSWORD:
+        raise AccountError(f"Parola {MIN_PASSWORD}-{MAX_PASSWORD} karakter olmalı.")
+    if _normalize(password) == name:
+        raise AccountError("Parola kullanıcı adıyla aynı olamaz.")
 
 
 def _token_hash(token: str) -> str:

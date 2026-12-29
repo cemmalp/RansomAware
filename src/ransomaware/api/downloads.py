@@ -71,6 +71,12 @@ class DownloadGuard:
             if self._owner is not None and self._owner.key == session.key:
                 self._halt()
 
+    def password_changed(self, session: Session) -> None:
+        """Diğer oturumlar kapandı; izlemeyi onlardan biri açtıysa bu oturuma geçer."""
+        with self._lock:
+            if self._owner is not None and self._owner.user_id == session.user_id:
+                self._owner = session
+
     def stop(self) -> None:
         with self._lock:
             self._halt()

@@ -124,6 +124,19 @@ def test_logout_stops_only_the_owners_watch(settings: Settings, guard: DownloadG
     assert guard.status().enabled is False
 
 
+def test_password_change_hands_the_watch_to_the_remaining_session(
+    settings: Settings, guard: DownloadGuard
+) -> None:
+    """İzlemeyi açan oturum kapanınca, kalan oturumun çıkışı izlemeyi yine durdurmalı."""
+    opener, here = _client(settings, guard, "ayse"), _client(settings, guard, "ayse")
+    _switch(opener, True)
+    body = {"current_password": "test-parolasi", "new_password": "yepyeni-parola"}
+    assert here.post("/v1/password", json=body).status_code == 204
+    assert guard.status().enabled is True
+    here.post("/v1/logout")
+    assert guard.status().enabled is False
+
+
 def test_not_available_when_open_to_the_network(settings: Settings, folder: Path) -> None:
     guard = DownloadGuard(
         lambda: pytest.fail("kurulmamalı"),

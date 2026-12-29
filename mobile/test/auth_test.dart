@@ -69,6 +69,77 @@ void main() {
     expect(find.textContaining('bağlanılamadı'), findsOneWidget);
   });
 
+  testWidgets('creates an account and signs in', (tester) async {
+    await start(tester);
+    await tester.tap(find.text('Hesap oluşturun'));
+    await tester.pumpAndSettle();
+    Future<void> submit(String name, String password, String again) async {
+      final fields = find.byType(TextField);
+      await tester.enterText(fields.at(0), name);
+      await tester.enterText(fields.at(1), password);
+      await tester.enterText(fields.at(2), again);
+      await tester.tap(find.widgetWithText(FilledButton, 'Hesap oluştur'));
+      await tester.pumpAndSettle();
+    }
+
+    await submit('zehra', 'kisa', 'kisa');
+    expect(find.text('Parola en az 8 karakter olmalı.'), findsOneWidget);
+    await submit('zehra', 'uzun-parola', 'baska-parola');
+    expect(find.text('Yazdığınız iki parola aynı değil.'), findsOneWidget);
+    expect(server.requests, isEmpty);
+    await submit('ayse', 'uzun-parola', 'uzun-parola');
+    expect(find.textContaining('alınmış'), findsOneWidget);
+    expect(server.users['ayse'], 'ayse-parola');
+
+    await submit('zehra', 'uzun-parola', 'uzun-parola');
+    expect(find.byType(HomeScreen), findsOneWidget);
+    expect(store.value.session?.username, 'zehra');
+  });
+
+  testWidgets('switching forms clears the passwords', (tester) async {
+    await start(tester);
+    await tester.enterText(find.byType(TextField).first, 'zehra');
+    await tester.enterText(find.byType(TextField).last, 'uzun-parola');
+    await tester.tap(find.text('Hesap oluşturun'));
+    await tester.pumpAndSettle();
+    expect(find.text('zehra'), findsOneWidget);
+    expect(find.text('uzun-parola'), findsNothing);
+    await tester.tap(find.text('Giriş yapın'));
+    await tester.pumpAndSettle();
+    expect(find.text('Hesabınıza girin'), findsOneWidget);
+  });
+
+  testWidgets('changes the password from the account menu', (tester) async {
+    await start(tester);
+    await login(tester, 'ayse', 'ayse-parola');
+    await tester.tap(find.byTooltip('Hesap'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Parolayı değiştir'));
+    await tester.pumpAndSettle();
+    Future<void> submit(String current, String next, String again) async {
+      final fields = find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(TextField),
+      );
+      await tester.enterText(fields.at(0), current);
+      await tester.enterText(fields.at(1), next);
+      await tester.enterText(fields.at(2), again);
+      await tester.tap(find.widgetWithText(FilledButton, 'Parolayı değiştir'));
+      await tester.pumpAndSettle();
+    }
+
+    await submit('ayse-parola', 'yepyeni-parola', 'farkli-parola');
+    expect(find.text('Yazdığınız iki parola aynı değil.'), findsOneWidget);
+    await submit('yanlis', 'yepyeni-parola', 'yepyeni-parola');
+    expect(find.text('Şu anki parola yanlış.'), findsOneWidget);
+    expect(find.byType(HomeScreen), findsOneWidget); // oturum kapanmadı
+
+    await submit('ayse-parola', 'yepyeni-parola', 'yepyeni-parola');
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.textContaining('Parolanız değişti'), findsOneWidget);
+    expect(server.users['ayse'], 'yepyeni-parola');
+  });
+
   testWidgets('each account sees only its own history', (tester) async {
     server.record('ayse', 'folder', {
       'name': 'ayse-klasoru',

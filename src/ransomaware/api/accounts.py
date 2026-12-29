@@ -1,4 +1,4 @@
-"""Giriş, çıkış ve hesaba özel geçmiş istekleri."""
+"""Hesap açma, giriş, parola ve hesaba özel geçmiş istekleri."""
 
 from __future__ import annotations
 
@@ -8,8 +8,16 @@ from typing import Annotated, cast
 
 from fastapi import Depends, HTTPException, Request
 
-from ransomaware.accounts import AccountStore, HistoryKind, LoginLockedError, Session
-from ransomaware.api.schemas import HistoryIn, HistoryItemOut, LoginIn, LoginOut
+from ransomaware.accounts import (
+    AccountError,
+    AccountStore,
+    HistoryKind,
+    LoginLockedError,
+    NameTakenError,
+    Session,
+    WrongPasswordError,
+)
+from ransomaware.api.schemas import HistoryIn, HistoryItemOut, LoginIn, LoginOut, PasswordIn
 
 # 500 dosyalık bir klasör taraması bu sınırın altında kalır.
 _MAX_RECORD_CHARS = 4_000_000
@@ -36,6 +44,31 @@ class AccountService:
             raise HTTPException(401, "Kullanıcı adı veya parola yanlış.")
         token, session = opened
         return LoginOut(token=token, username=session.username)
+
+    def register(self, body: LoginIn) -> LoginOut:
+        """Hesabı açar ve hemen giriş yapar."""
+        try:
+            self._store.register(body.username, body.password.get_secret_value())
+        except NameTakenError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except AccountError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        return self.login(body)
+
+    def change_password(self, session: Session, body: PasswordIn) -> None:
+        try:
+            self._store.change_password(
+                session,
+                body.current_password.get_secret_value(),
+                body.new_password.get_secret_value(),
+            )
+        except LoginLockedError as exc:
+            raise HTTPException(429, str(exc)) from exc
+        except WrongPasswordError as exc:
+            # 401 değil: uygulama 401'i oturumun bitmesi sayar.
+            raise HTTPException(403, str(exc)) from exc
+        except AccountError as exc:
+            raise HTTPException(422, str(exc)) from exc
 
     def add(self, session: Session, body: HistoryIn) -> int:
         if len(json.dumps(body.record, ensure_ascii=False)) > _MAX_RECORD_CHARS:

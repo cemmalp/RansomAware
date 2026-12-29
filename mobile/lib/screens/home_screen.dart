@@ -9,6 +9,7 @@ import '../pickers.dart';
 import '../quarantine.dart';
 import '../share.dart';
 import '../widgets/auto_watch_switch.dart';
+import '../widgets/change_password_dialog.dart';
 import '../widgets/file_scan_form.dart';
 import '../widgets/layout.dart';
 import '../widgets/quarantine_button.dart';
@@ -327,6 +328,10 @@ class _HomeScreenState extends State<HomeScreen> {
           itemBuilder: (_) => [
             PopupMenuItem(enabled: false, child: Text(widget.username)),
             const PopupMenuDivider(),
+            PopupMenuItem(
+              onTap: () => changePassword(context, widget.createApi),
+              child: const Text('Parolayı değiştir'),
+            ),
             PopupMenuItem(
               onTap: widget.onLogout,
               child: const Text('Çıkış yap'),

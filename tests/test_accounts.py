@@ -5,8 +5,10 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
 from typer.testing import CliRunner
 
 from ransomaware import accounts
@@ -70,6 +72,7 @@ def test_wrong_name_and_wrong_password_look_the_same(
         ("delete", "/v1/history?kind=scan"),
         ("delete", "/v1/history/1"),
         ("post", "/v1/logout"),
+        ("post", "/v1/password"),
     ],
 )
 def test_everything_else_needs_a_session(settings: Settings, method: str, path: str) -> None:
@@ -77,6 +80,110 @@ def test_everything_else_needs_a_session(settings: Settings, method: str, path: 
     assert client.request(method, path).status_code == 401
     for bad in ("Bearer ", "Bearer uydurma", "Basic YTpi"):
         assert client.request(method, path, headers={"Authorization": bad}).status_code == 401
+
+
+def test_register_signs_in_and_refuses_bad_accounts(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = _client(settings)
+
+    def register(name: str, password: str) -> httpx.Response:
+        return client.post("/v1/register", json={"username": name, "password": password})
+
+    made = register(" Zehra ", "uzun-parola")
+    assert made.status_code == 201
+    assert made.json()["username"] == "zehra"
+    auth = {"Authorization": f"Bearer {made.json()['token']}"}
+    assert client.get("/v1/history?kind=scan", headers=auth).json() == []
+
+    assert register("ZEHRA", "baska-parola").status_code == 409
+    assert (
+        client.post("/v1/login", json={"username": "zehra", "password": "baska-parola"}).status_code
+        == 401
+    )  # var olan hesabın parolası değişmedi
+    for name, password, reason in (
+        ("ayşe", "uzun-parola", "a-z"),
+        ("ali", "kisa", "8-128"),
+        ("mehmetcan", "MehmetCan", "aynı"),
+    ):
+        r = register(name, password)
+        assert r.status_code == 422
+        assert reason in r.json()["detail"]
+
+    monkeypatch.setattr(accounts, "MAX_USERS", 1)
+    assert "daha fazla" in register("fatma", "uzun-parola").json()["detail"]
+
+
+def test_register_needs_the_api_key(settings: Settings) -> None:
+    """Ağa açık sunucuda anahtarı bilmeyen biri hesap açamaz."""
+    keyed = settings.model_copy(update={"api_key": SecretStr("gizli")})
+    client = TestClient(create_app(keyed, local_only=False), base_url="http://10.0.0.5:8000")
+    body = {"username": "zehra", "password": "uzun-parola"}
+    assert client.post("/v1/register", json=body).status_code == 401
+    assert AccountStore(settings.accounts_db).users() == []
+    ok = client.post("/v1/register", json=body, headers={"X-API-Key": "gizli"})
+    assert ok.status_code == 201
+
+
+def test_changing_the_password_closes_other_sessions(
+    settings: Settings, store: AccountStore
+) -> None:
+    client = _client(settings)
+    store.add_user("mehmet", "mehmet-parola")
+
+    def login(name: str, password: str) -> httpx.Response:
+        return client.post("/v1/login", json={"username": name, "password": password})
+
+    def auth(r: httpx.Response) -> dict[str, str]:
+        return {"Authorization": f"Bearer {r.json()['token']}"}
+
+    def status(headers: dict[str, str]) -> int:
+        return client.get("/v1/history?kind=scan", headers=headers).status_code
+
+    here, other = auth(login("ayse", "dogru-parola")), auth(login("ayse", "dogru-parola"))
+    stranger = auth(login("mehmet", "mehmet-parola"))
+
+    def change(current: str, new: str) -> httpx.Response:
+        body = {"current_password": current, "new_password": new}
+        return client.post("/v1/password", json=body, headers=here)
+
+    wrong = change("yanlis", "yepyeni-parola")
+    assert wrong.status_code == 403
+    assert "www-authenticate" not in wrong.headers
+    assert change("dogru-parola", "kisa").status_code == 422
+    assert change("dogru-parola", "dogru-parola").status_code == 422
+    assert status(other) == 200  # başarısız denemeler oturum kapatmaz
+
+    assert change("dogru-parola", "yepyeni-parola").status_code == 204
+    assert [status(h) for h in (here, other, stranger)] == [200, 401, 200]
+    assert login("ayse", "dogru-parola").status_code == 401
+    assert login("ayse", "yepyeni-parola").status_code == 200
+
+
+def test_current_password_cannot_be_guessed(settings: Settings) -> None:
+    client = _client(settings, "ayse")
+    body = {"current_password": "yanlis", "new_password": "yepyeni-parola"}
+    for _ in range(5):
+        assert client.post("/v1/password", json=body).status_code == 403
+    body["current_password"] = "test-parolasi"
+    assert client.post("/v1/password", json=body).status_code == 429
+
+
+def test_forgotten_password_is_reset_from_the_command_line(
+    settings: Settings, store: AccountStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from ransomaware.cli_users import users_app
+
+    monkeypatch.setattr("ransomaware.cli_users.get_settings", lambda: settings)
+    opened = store.login("ayse", "dogru-parola")
+    assert opened is not None
+    typed = "yepyeni-parola\nyepyeni-parola\n"
+    done = CliRunner().invoke(users_app, ["password", "ayse"], input=typed)
+    assert done.exit_code == 0
+    assert "yepyeni-parola" not in done.output
+    assert store.session(opened[0]) is None
+    assert store.login("ayse", "yepyeni-parola") is not None
+    assert CliRunner().invoke(users_app, ["password", "yok"], input=typed).exit_code == 1
 
 
 def test_repeated_wrong_passwords_lock_the_login(

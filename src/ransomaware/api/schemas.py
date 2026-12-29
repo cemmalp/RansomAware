@@ -119,6 +119,11 @@ class LoginIn(BaseModel):
     password: SecretStr = Field(min_length=1, max_length=200)
 
 
+class PasswordIn(BaseModel):
+    current_password: SecretStr = Field(min_length=1, max_length=200)
+    new_password: SecretStr = Field(min_length=1, max_length=200)
+
+
 class LoginOut(BaseModel):
     token: str
     username: str

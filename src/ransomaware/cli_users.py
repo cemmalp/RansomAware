@@ -34,6 +34,19 @@ def add(name: Annotated[str, typer.Argument(help="Kullanıcı adı")]) -> None:
     typer.echo(f"Eklendi: {name}")
 
 
+@users_app.command("password")
+def reset_password(name: Annotated[str, typer.Argument(help="Kullanıcı adı")]) -> None:
+    """Unutulan parolayı yeniler ve kullanıcının açık oturumlarını kapatır."""
+    password = typer.prompt("Yeni parola", hide_input=True, confirmation_prompt="Parola (tekrar)")
+    try:
+        found = _store().reset_password(name, password)
+    except AccountError as exc:
+        raise _fail(str(exc)) from exc
+    if not found:
+        raise _fail(f"Böyle bir kullanıcı yok: {name}")
+    typer.echo(f"Parola değişti: {name}")
+
+
 @users_app.command("demo")
 def demo(
     file: Annotated[Path, typer.Option(help="Örnek hesaplar")] = Path("demo/kullanicilar.json"),

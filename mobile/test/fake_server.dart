@@ -56,6 +56,15 @@ class FakeServer {
           ? _json({'token': 'token-$name', 'username': name})
           : _json({'detail': 'Kullanıcı adı veya parola yanlış.'}, 401);
     }
+    if (path == '/v1/register') {
+      final body = jsonDecode(req.body) as Map<String, dynamic>;
+      final name = body['username'] as String;
+      if (users.containsKey(name)) {
+        return _json({'detail': 'Bu kullanıcı adı alınmış: $name'}, 409);
+      }
+      users[name] = body['password'] as String;
+      return _json({'token': 'token-$name', 'username': name}, 201);
+    }
     final user = req.headers['Authorization']?.replaceFirst(
       'Bearer token-',
       '',
@@ -76,6 +85,13 @@ class FakeServer {
           RegExp(r'filename="([^"]+)"').firstMatch(req.body)!.group(1)!,
         );
         return _json(sampleResult());
+      case ('POST', '/v1/password'):
+        final body = jsonDecode(req.body) as Map<String, dynamic>;
+        if (users[user] != body['current_password']) {
+          return _json({'detail': 'Şu anki parola yanlış.'}, 403);
+        }
+        users[user] = body['new_password'] as String;
+        return http.Response('', 204);
       case ('GET', '/v1/history'):
         return _json([
           for (final r in mine)

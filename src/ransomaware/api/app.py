@@ -24,6 +24,7 @@ from ransomaware.api.schemas import (
     LoginIn,
     LoginOut,
     ModeQuery,
+    PasswordIn,
 )
 from ransomaware.api.security import Gatekeeper
 from ransomaware.config import Settings
@@ -105,6 +106,15 @@ def create_app(
     @app.post("/v1/login")
     def login(body: LoginIn) -> LoginOut:
         return accounts.login(body)
+
+    @app.post("/v1/register", status_code=201)
+    def register(body: LoginIn) -> LoginOut:
+        return accounts.register(body)
+
+    @app.post("/v1/password", status_code=204)
+    def change_password(body: PasswordIn, session: CurrentSession) -> None:
+        accounts.change_password(session, body)
+        guard.password_changed(session)
 
     @app.post("/v1/logout", status_code=204)
     def logout(session: CurrentSession) -> None:

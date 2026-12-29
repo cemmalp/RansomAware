@@ -4,8 +4,9 @@ import '../api/client.dart';
 import '../api/models.dart';
 import '../settings.dart';
 import '../widgets/layout.dart';
+import '../widgets/password_field.dart';
 
-/// Kullanıcı adı ve parola ile giriş. Parola saklanmaz, yalnızca sunucuya gönderilir.
+/// Giriş ve yeni hesap açma. Parola saklanmaz, yalnızca sunucuya gönderilir.
 class LoginScreen extends StatefulWidget {
   const LoginScreen({
     super.key,
@@ -31,25 +32,32 @@ class LoginScreen extends StatefulWidget {
 class _LoginScreenState extends State<LoginScreen> {
   final _name = TextEditingController();
   final _password = TextEditingController();
+  final _again = TextEditingController();
+
+  /// Giriş yerine hesap açma formu gösteriliyor.
+  bool _creating = false;
   bool _busy = false;
-  bool _hidden = true;
   String? _error;
 
   @override
   void dispose() {
     _name.dispose();
     _password.dispose();
+    _again.dispose();
     super.dispose();
   }
 
   Future<void> _submit() async {
     if (_busy) return;
-    if (_name.text.trim().isEmpty || _password.text.isEmpty) {
-      setState(() => _error = 'Kullanıcı adını ve parolayı yazın.');
-      return;
-    }
-    if (widget.settings.uri == null) {
-      setState(() => _error = 'Sunucu adresi geçersiz. Ayarlardan düzeltin.');
+    final problem = _name.text.trim().isEmpty || _password.text.isEmpty
+        ? 'Kullanıcı adını ve parolayı yazın.'
+        : widget.settings.uri == null
+        ? 'Sunucu adresi geçersiz. Ayarlardan düzeltin.'
+        : _creating
+        ? newPasswordProblem(_password.text, _again.text)
+        : null;
+    if (problem != null) {
+      setState(() => _error = problem);
       return;
     }
     setState(() {
@@ -60,7 +68,8 @@ class _LoginScreenState extends State<LoginScreen> {
     Session? session;
     String? error;
     try {
-      session = await api.login(_name.text.trim(), _password.text);
+      final enter = _creating ? api.register : api.login;
+      session = await enter(_name.text.trim(), _password.text);
     } on ApiException catch (e) {
       error = e.message;
     } catch (_) {
@@ -76,10 +85,18 @@ class _LoginScreenState extends State<LoginScreen> {
     if (session != null) widget.onLogin(session);
   }
 
+  /// Yazılan ad kalır, parolalar silinir.
+  void _switchForm() => setState(() {
+    _creating = !_creating;
+    _error = null;
+    _password.clear();
+    _again.clear();
+  });
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final message = _error ?? widget.notice;
+    final message = _error ?? (_creating ? null : widget.notice);
     return Scaffold(
       body: SafeArea(
         child: Center(
@@ -109,7 +126,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           Text(
-                            'Hesabınıza girin',
+                            _creating ? 'Hesap oluşturun' : 'Hesabınıza girin',
                             style: theme.textTheme.titleLarge,
                           ),
                           const SizedBox(height: 4),
@@ -118,49 +135,47 @@ class _LoginScreenState extends State<LoginScreen> {
                             style: theme.textTheme.bodySmall,
                           ),
                           const SizedBox(height: 20),
-                          Text(
-                            'Kullanıcı adı',
-                            style: theme.textTheme.labelMedium,
-                          ),
-                          const SizedBox(height: 6),
-                          Semantics(
+                          LabeledField(
                             label: 'Kullanıcı adı',
                             child: TextField(
                               controller: _name,
                               enabled: !_busy,
                               autofocus: true,
-                              autofillHints: const [AutofillHints.username],
+                              autofillHints: [
+                                _creating
+                                    ? AutofillHints.newUsername
+                                    : AutofillHints.username,
+                              ],
                               autocorrect: false,
                               textInputAction: TextInputAction.next,
-                            ),
-                          ),
-                          const SizedBox(height: 16),
-                          Text('Parola', style: theme.textTheme.labelMedium),
-                          const SizedBox(height: 6),
-                          Semantics(
-                            label: 'Parola',
-                            child: TextField(
-                              controller: _password,
-                              enabled: !_busy,
-                              obscureText: _hidden,
-                              autofillHints: const [AutofillHints.password],
-                              onSubmitted: (_) => _submit(),
                               decoration: InputDecoration(
-                                suffixIcon: IconButton(
-                                  tooltip: _hidden
-                                      ? 'Parolayı göster'
-                                      : 'Parolayı gizle',
-                                  icon: Icon(
-                                    _hidden
-                                        ? Icons.visibility_outlined
-                                        : Icons.visibility_off_outlined,
-                                  ),
-                                  onPressed: () =>
-                                      setState(() => _hidden = !_hidden),
-                                ),
+                                helperText: _creating
+                                    ? 'a-z harfleri, rakam, nokta, tire; en az 3 karakter'
+                                    : null,
                               ),
                             ),
                           ),
+                          const SizedBox(height: 16),
+                          PasswordField(
+                            key: ValueKey(_creating),
+                            label: _creating
+                                ? 'Parola (en az $minPasswordLength karakter)'
+                                : 'Parola',
+                            controller: _password,
+                            enabled: !_busy,
+                            isNew: _creating,
+                            onSubmitted: _creating ? null : _submit,
+                          ),
+                          if (_creating) ...[
+                            const SizedBox(height: 16),
+                            PasswordField(
+                              label: 'Parola (tekrar)',
+                              controller: _again,
+                              enabled: !_busy,
+                              isNew: true,
+                              onSubmitted: _submit,
+                            ),
+                          ],
                           if (message != null) ...[
                             const SizedBox(height: 16),
                             ErrorNote(message),
@@ -168,9 +183,31 @@ class _LoginScreenState extends State<LoginScreen> {
                           const SizedBox(height: 20),
                           FilledButton(
                             onPressed: _busy ? null : _submit,
-                            child: Text(
-                              _busy ? 'Giriş yapılıyor…' : 'Giriş yap',
-                            ),
+                            child: Text(switch ((_creating, _busy)) {
+                              (true, true) => 'Hesap oluşturuluyor…',
+                              (true, false) => 'Hesap oluştur',
+                              (false, true) => 'Giriş yapılıyor…',
+                              (false, false) => 'Giriş yap',
+                            }),
+                          ),
+                          const SizedBox(height: 12),
+                          Wrap(
+                            alignment: WrapAlignment.center,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                _creating
+                                    ? 'Zaten hesabınız var mı?'
+                                    : 'Hesabınız yok mu?',
+                                style: theme.textTheme.bodySmall,
+                              ),
+                              TextButton(
+                                onPressed: _busy ? null : _switchForm,
+                                child: Text(
+                                  _creating ? 'Giriş yapın' : 'Hesap oluşturun',
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       ),

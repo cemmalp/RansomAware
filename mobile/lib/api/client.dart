@@ -99,8 +99,21 @@ class RansomAwareApi {
 
   // ---------------------------------------------------------------- hesap
 
-  Future<Session> login(String username, String password) async {
-    final resp = await _post('/v1/login', {
+  Future<Session> login(String username, String password) =>
+      _enter('/v1/login', username, password);
+
+  /// Yeni hesap açar ve hemen giriş yapar.
+  Future<Session> register(String username, String password) =>
+      _enter('/v1/register', username, password);
+
+  /// Hesabın diğer cihazlardaki oturumları kapanır, bu oturum açık kalır.
+  Future<void> changePassword(String current, String next) => _post(
+    '/v1/password',
+    {'current_password': current, 'new_password': next},
+  );
+
+  Future<Session> _enter(String path, String username, String password) async {
+    final resp = await _post(path, {
       'username': username,
       'password': password,
     });

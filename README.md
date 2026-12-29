@@ -37,8 +37,8 @@ Fidye yazılımları çoğunlukla e-posta ekleri, mesajlaşma uygulamaları ve i
 - **Önceki taramayla karşılaştırma:** Aynı klasör yeniden taranınca özet "3 yeni dosya, 1 yeni risk"
   gibi farkları listeler. Klasör, yolunun özetiyle (SHA-256) tanınır; yolun kendisi saklanmaz.
 - **Paylaşarak tarama (Android):** Başka bir uygulamadan gelen dosya "Paylaş" menüsüyle kontrol edilir.
-- **Kullanıcı hesapları:** Uygulamaya kullanıcı adı ve parolayla girilir. Geçmiş hesaba bağlıdır; her
-  kullanıcı yalnızca kendi taramalarını görür.
+- **Kullanıcı hesapları:** Hesap giriş ekranından açılır, parola hesap menüsünden değiştirilir. Geçmiş
+  hesaba bağlıdır; her kullanıcı yalnızca kendi taramalarını görür.
 - **Klasör özeti:** Tarama bitince güvenlik puanı, dosya sayıları ve klasörün güvenli görünüp
   görünmediği tek sayfada gösterilir. Tek bir riskli dosya klasörü riskli yapar.
 - **Sağ tık menüsü (Windows):** Ayarlar'dan açılınca dosya ve klasörlerin sağ tık menüsüne
@@ -141,6 +141,9 @@ Python 3.11 veya üstü gerekir. Eğitilmiş model ve kanıt dosyaları repoda y
 `build-dataset` ve `train` ile üretilir (aşağıda). Claude API anahtarı yalnızca ajanlar ve sohbet
 için gerekir; `--mode model` anahtarsız çalışır.
 
+Model dosyası yalnızca eğitildiği scikit-learn sürümüyle güvenle açılır; sürüm bu yüzden
+`pyproject.toml` içinde sabittir (1.9.1). Yükseltirseniz modeli yeniden eğitin.
+
 ## Kullanım
 
 ```powershell
@@ -179,7 +182,8 @@ ransomaware canary remove
 
 # Uygulama: önce hesap, sonra sunucu ve Flutter istemcisi
 ransomaware users demo            # 3 örnek kullanıcı
-ransomaware users add ali         # kendi hesabınız; parola sorulur
+ransomaware users add ali         # kendi hesabınız (uygulamadan da açılabilir)
+ransomaware users password ali    # unutulan parolayı yeniler
 ransomaware serve
 cd mobile; flutter run -d windows
 ```
@@ -235,9 +239,11 @@ hazırlanmıştır. `.gitignore` arşivleri ve `.exe` dosyalarını engellediği
 - API'ye yüklenen dosyanın kopyası analiz bitince silinir. Sunucu varsayılan olarak yalnızca aynı
   bilgisayardan bağlantı kabul eder; ağa açmak için API anahtarı zorunludur. Anahtar ve boyut, dosya
   diske yazılmadan önce denetlenir; tarayıcıdan (`Origin` başlığıyla) gelen istekler reddedilir.
-- Sunucu durumu ve giriş dışındaki her istek oturum ister; oturum da dosya alınmadan önce denetlenir.
+- Sunucu durumu, giriş ve hesap açma dışındaki her istek oturum ister; oturum da dosya alınmadan önce denetlenir.
   Parolalar scrypt ile, oturum anahtarları yalnızca özetleriyle saklanır. Art arda 5 yanlış denemede o
-  kullanıcı adı 30 saniye kilitlenir. Hesaplar `~/.ransomaware/accounts.db` dosyasındadır.
+  kullanıcı adı 30 saniye kilitlenir. Parola değişince hesabın diğer oturumları kapanır. Toplam
+  100 hesaba ulaşılınca uygulamadan yeni hesap açılamaz; sunucu ağa açıksa hesap açmak için de API
+  anahtarı gerekir. Hesaplar `~/.ransomaware/accounts.db` dosyasındadır.
 - Auto Watch yalnızca yerel sunucuda açılabilir; ağdaki başka bir cihaz bu bilgisayarın
   İndirilenler klasörünü izletemez.
 - Sunucu düz HTTP kullanır. Güvenilmeyen bir ağda önüne HTTPS sağlayan bir vekil sunucu konmalıdır.

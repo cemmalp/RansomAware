@@ -22,7 +22,7 @@ from ransomaware.accounts import Session
 LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "[::1]"})
 
 # Giriş yapmadan ulaşılabilen uçlar; gövdeleri de küçük tutulur.
-_OPEN_PATHS = frozenset({"/v1/health", "/v1/login"})
+_OPEN_PATHS = frozenset({"/v1/health", "/v1/login", "/v1/register"})
 _OPEN_MAX_BODY = 8 * 1024
 
 _TOO_LARGE = "Dosya boyut sınırını aşıyor."
