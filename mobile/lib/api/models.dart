@@ -37,6 +37,47 @@ enum AnalysisMode {
   final String description;
 }
 
+/// Sunucudaki link kontrolü makinesinin durumu.
+enum LinkMachine {
+  missing,
+  off,
+  starting,
+  ready,
+  busy;
+
+  static LinkMachine fromJson(Map<String, dynamic> json) =>
+      json['available'] == true
+      ? LinkMachine.values.asNameMap()[json['state']] ?? LinkMachine.off
+      : LinkMachine.missing;
+}
+
+class LinkResult {
+  const LinkResult({
+    required this.finalHost,
+    required this.warnings,
+    required this.analysis,
+  });
+
+  factory LinkResult.fromJson(Map<String, dynamic> json) => LinkResult(
+    finalHost: json['final_host'] as String? ?? '',
+    warnings: [
+      for (final w in (json['warnings'] as List<dynamic>? ?? const []))
+        w as String,
+    ],
+    analysis: switch (json['analysis']) {
+      final Map<String, dynamic> a => AnalysisResult.fromJson(a),
+      _ => null,
+    },
+  );
+
+  /// Yönlendirmelerden sonra ulaşılan site.
+  final String finalHost;
+  final List<String> warnings;
+
+  /// Boşsa bağlantı bir dosya değil, web sayfası açıyordur.
+  final AnalysisResult? analysis;
+}
+
 enum Severity {
   info,
   low,

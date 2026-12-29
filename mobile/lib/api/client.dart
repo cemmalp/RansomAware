@@ -43,6 +43,9 @@ class RansomAwareApi {
   /// Ajanlı analiz birkaç dakika sürebilir.
   static const _analyzeTimeout = Duration(minutes: 6);
 
+  /// Sanal makinenin açılması, indirme ve ajanlı analiz birlikte.
+  static const _linkTimeout = Duration(minutes: 14);
+
   static const _chatTimeout = Duration(minutes: 2);
 
   Map<String, String> get _headers => {
@@ -143,6 +146,33 @@ class RansomAwareApi {
 
   Future<void> clearHistory(Iterable<String> kinds) =>
       _delete(_uri('/v1/history', {'kind': kinds}));
+
+  // ---------------------------------------------------------------- link kontrolü
+
+  Future<LinkMachine> linkMachine() async {
+    final resp = await _send(
+      () => _client.get(_uri('/v1/links'), headers: _headers),
+      _shortTimeout,
+    );
+    _check(resp);
+    return LinkMachine.fromJson(_decode(resp));
+  }
+
+  /// Sanal makineyi arka planda açtırır; açılmasını beklemez.
+  Future<LinkMachine> prepareLinks() async =>
+      LinkMachine.fromJson(_decode(await _post('/v1/links/prepare', const {})));
+
+  /// Dosyayı bu cihaz değil, sunucudaki sanal makine indirir.
+  Future<LinkResult> checkLink(
+    String url, {
+    AnalysisMode mode = AnalysisMode.model,
+  }) async {
+    final resp = await _post('/v1/links', {
+      'url': url,
+      'mode': mode.wire,
+    }, timeout: _linkTimeout);
+    return LinkResult.fromJson(_decode(resp));
+  }
 
   // ---------------------------------------------------------------- Auto Watch
 

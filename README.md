@@ -21,6 +21,9 @@ Fidye yazılımları çoğunlukla e-posta ekleri, mesajlaşma uygulamaları ve i
 ## Neler yapabiliyor?
 
 - **Dosya ve klasör tarama:** Program, belge, PDF, komut dosyası ve ZIP arşivleri açılmadan incelenir.
+- **Link kontrolü:** Bağlantıdaki dosya kullanıcının bilgisayarına inmeden, ayrı bir sanal makinede indirilip
+  çalıştırılmadan incelenir. Başka siteye yönlendirme, şifresiz bağlantı ve taklit olabilecek site adları
+  için uyarı verilir. Web sayfalarının kendisi (ör. sahte giriş ekranı) değerlendirilmez.
 - **Şüphe puanı:** Karar, renkli bir halka içinde 1-100 arası puanla gösterilir.
 
   | Puan | Karar |
@@ -110,6 +113,7 @@ Kullanıcı (dosya yolu / URL)
 |---|---|
 | `domain/` | Tipli, değiştirilemez veri modelleri (Pydantic) |
 | `ingest/` | Dosya yolu / URL çözümleme, karantina, boyut sınırı |
+| `links/` | Link kontrolü: sanal makinede indirme ve inceleme (`worker.py`, `fetch.py`), makinenin yönetimi (`machine.py`, `checker.py`) |
 | `static/` | PE analizi, gösterge kategorileri, diğer dosya türlerinin denetimi |
 | `archive.py` | ZIP arşivlerinin içindeki dosyaların incelenmesi |
 | `dynamic/` | Sandbox raporlarını okuma ve davranış bulguları |
@@ -191,6 +195,27 @@ cd mobile; flutter run -d windows
 Örnek kullanıcıların adları ve parolaları `demo/kullanicilar.json` dosyasındadır. Parolaları herkese
 açık olduğu için yalnızca yerel sunucuda çalışırlar; ağa açık sunucuda giriş yapamazlar.
 
+### Link kontrolü makinesi
+
+Link kontrolü VirtualBox'ta `RansomAware-Link` adlı bir Ubuntu makinesi ister; makine yoksa uygulamanın geri
+kalanı çalışmaya devam eder. Kurulum:
+
+1. Python yüklü, temiz bir Ubuntu makinesinin kopyasını bu adla oluşturun. Paylaşılan klasör, ortak pano ve
+   sürükle-bırak kapalı olsun.
+2. `src/`, `models/`, `scripts/`, `pyproject.toml` ve `README.md` dosyalarını makineye kopyalayıp
+   `sudo bash scripts/link-vm/kur.sh` çalıştırın.
+3. Makineyi kapatın ve bilgisayarda şunları çalıştırın:
+
+```powershell
+VBoxManage modifyvm RansomAware-Link --nat-pf1 "link,tcp,127.0.0.1,8770,,8770"
+VBoxManage modifyvm RansomAware-Link --nat-localhostreachable1 off
+VBoxManage snapshot RansomAware-Link take hazir
+```
+
+Sunucu makineyi link ekranı açılınca başlatır (yaklaşık 50 saniye), her bağlantıdan sonra `hazir` kaydına
+döndürür ve 10 dakika kullanılmazsa kapatır. İnceleme kodu veya model değişince eski `hazir` kaydını silip
+2. ve 3. adımları yineleyin; yinelenmezse sonuçta uyarı gösterilir.
+
 ### Demo dosyaları
 
 `demo/` klasöründeki dosyaların tamamı zararsızdır; bazıları yalnızca riskli görünecek biçimde
@@ -228,6 +253,10 @@ hazırlanmıştır. `.gitignore` arşivleri ve `.exe` dosyalarını engellediği
   önceden üretilmiş raporlardan okunur (`data/reports/<sha256>.json`).
 - URL ile analizde dosya kullanıcının makinesine değil karantina dizinine, uzantısız ve
   salt okunur olarak indirilir. URL analizi izole analiz ortamında çalıştırılmalıdır.
+- Uygulamadaki link kontrolünde dosyayı sanal makine indirir; bilgisayara yalnızca kanıt (JSON) gelir ve
+  karar burada verilir. Makine her bağlantıdan sonra temiz kaydına döner. Kötü niyetli bir bağlantı ev ağına
+  veya bilgisayara ulaşamaz: hem indirme kodu hem makinenin servis ayarı hem de sanal ağ bunu engeller. Yanıtta
+  dosyanın özeti de bulunur; site sonradan başka bir dosya verebileceği için indirilen dosya yine taranmalıdır.
 - Windows programı olmayan dosyalar modele verilmez; `static/formats.py` kurallarıyla
   incelenir (belgeler `static/documents.py`, komutlar `static/scripts.py`; makro, PDF kodu,
   gizlenmiş program, tehlikeli komut). İçeriği eksiksiz denetlenen resim, metin ve belgeler "Güvenli" olabilir. Komut dosyalarına yalnızca her satırı

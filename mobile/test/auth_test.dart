@@ -63,10 +63,16 @@ void main() {
     await login(tester, 'ayse', 'yanlis');
     expect(find.text('Kullanıcı adı veya parola yanlış.'), findsOneWidget);
     expect(store.value.session, isNull);
+    expect(find.text('Ayarlar'), findsNothing);
+    expect(find.text('Sunucu ayarları'), findsNothing);
 
+    // Adres yanlışsa giriş yapılamaz; ayarlara yalnızca o zaman buradan ulaşılır.
     server.down = true;
     await login(tester, 'ayse', 'ayse-parola');
     expect(find.textContaining('bağlanılamadı'), findsOneWidget);
+    await tester.tap(find.text('Sunucu ayarları'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sunucu adresi'), findsOneWidget);
   });
 
   testWidgets('creates an account and signs in', (tester) async {

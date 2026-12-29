@@ -19,6 +19,8 @@ from ransomaware.domain import (
     RiskLevel,
     Severity,
 )
+from ransomaware.links.checker import MachineState
+from ransomaware.links.protocol import MAX_URL
 
 SHA256_PATTERN = r"^[0-9a-fA-F]{64}$"
 # Kullanıcıya gösterilen açıklamanın ve asistan yanıtlarının en fazla uzunluğu
@@ -112,6 +114,25 @@ class DownloadGuardIn(BaseModel):
 class DownloadGuardOut(BaseModel):
     available: bool
     enabled: bool
+
+
+class LinkIn(BaseModel):
+    url: str = Field(min_length=1, max_length=MAX_URL)
+    mode: AnalysisMode = AnalysisMode.MODEL_ONLY
+
+
+class LinkStatusOut(BaseModel):
+    available: bool
+    state: MachineState
+
+
+class LinkOut(BaseModel):
+    """``analysis`` boşsa bağlantı bir dosya değil, web sayfası açıyordur."""
+
+    host: str
+    final_host: str
+    warnings: list[str]
+    analysis: AnalysisOut | None
 
 
 class LoginIn(BaseModel):

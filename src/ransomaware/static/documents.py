@@ -12,6 +12,8 @@ from ransomaware.static.common import MACRO_EXT, contains_pe, extension, make_fi
 # Sıkıştırılmış içerik açılırken toplam bellek sınırı (zip/zlib bombalarına karşı)
 _MAX_INFLATED = 64 * 1024 * 1024
 
+WEB_PAGE = "Web sayfası"
+
 
 def inspect_web(text: str) -> tuple[FileFormat, list[Finding]]:
     active = re.search(
@@ -20,9 +22,9 @@ def inspect_web(text: str) -> tuple[FileFormat, list[Finding]]:
         re.I,
     )
     if not active:
-        return make_format("Web sayfası", FormatCategory.DOCUMENT), []
+        return make_format(WEB_PAGE, FormatCategory.DOCUMENT), []
     return (
-        make_format("Web sayfası", FormatCategory.DOCUMENT, inspected=False),
+        make_format(WEB_PAGE, FormatCategory.DOCUMENT, inspected=False),
         [
             make_finding(
                 "web_active_content", Severity.LOW, "Sayfa açıldığında çalışan kod içeriyor"

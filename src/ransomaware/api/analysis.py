@@ -61,6 +61,13 @@ class AnalysisService:
         result = pipeline.decide(pipeline.with_prediction(evidence), effective)
         return _respond(result, mode, notes)
 
+    def analyze_evidence(self, evidence: Evidence, mode: AnalysisMode) -> AnalysisOut:
+        """Sanal makinede incelenmiş dosyanın kararını verir; dosya bu bilgisayarda yoktur."""
+        pipeline, effective, notes = self._pipeline_for(mode)
+        result = pipeline.decide(pipeline.adopt(evidence), effective)
+        self._remember(result.evidence)
+        return _respond(result, mode, notes)
+
     def find_evidence(self, sha256: str) -> Evidence | None:
         """Önce son taranan dosyalara, sonra kalıcı kanıt deposuna bakar."""
         sha = sha256.lower()

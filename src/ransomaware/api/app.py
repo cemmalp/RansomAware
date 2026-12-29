@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Annotated
 
 from fastapi import FastAPI, File, Path, Query, UploadFile
+from starlette.concurrency import run_in_threadpool
 
 from ransomaware.accounts import AccountStore, HistoryKind
 from ransomaware.api.accounts import AccountService, CurrentSession
 from ransomaware.api.analysis import AnalysisService, PipelineFactory
 from ransomaware.api.chat import ChatFactory, ChatService
 from ransomaware.api.downloads import DownloadGuard
+from ransomaware.api.links import LinkService
 from ransomaware.api.schemas import (
     SHA256_PATTERN,
     AnalysisOut,
@@ -21,6 +25,9 @@ from ransomaware.api.schemas import (
     HealthOut,
     HistoryIn,
     HistoryItemOut,
+    LinkIn,
+    LinkOut,
+    LinkStatusOut,
     LoginIn,
     LoginOut,
     ModeQuery,
@@ -29,6 +36,8 @@ from ransomaware.api.schemas import (
 from ransomaware.api.security import Gatekeeper
 from ransomaware.config import Settings
 from ransomaware.domain import AnalysisMode
+from ransomaware.links.checker import LinkChecker
+from ransomaware.links.machine import VirtualBoxMachine
 
 API_VERSION = "1"
 
@@ -44,6 +53,7 @@ def create_app(
     local_only: bool = True,
     chat_factory: ChatFactory | None = None,
     download_guard: DownloadGuard | None = None,
+    link_checker: LinkChecker | None = None,
 ) -> FastAPI:
     """``local_only=False`` yalnızca yerel ağa açılırken (API anahtarıyla) kullanılır."""
     analysis = AnalysisService(settings, pipeline_factory)
@@ -52,6 +62,14 @@ def create_app(
     accounts = AccountService(store)
     guard = download_guard or DownloadGuard(analysis.local_pipeline, store, allowed=local_only)
 
+    checker = link_checker or LinkChecker(VirtualBoxMachine(settings))
+    links = LinkService(checker, analysis)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        yield
+        await run_in_threadpool(checker.close)
+
     app = FastAPI(
         title="RansomAware API",
         version=API_VERSION,
@@ -59,6 +77,7 @@ def create_app(
         docs_url=None,
         redoc_url=None,
         openapi_url=None,
+        lifespan=lifespan,
     )
     app.add_middleware(
         Gatekeeper,
@@ -90,6 +109,18 @@ def create_app(
         mode: ModeQuery = AnalysisMode.MODEL_ONLY,
     ) -> AnalysisOut:
         return analysis.analyze_hash(sha256, mode)
+
+    @app.get("/v1/links")
+    def link_status() -> LinkStatusOut:
+        return links.status()
+
+    @app.post("/v1/links/prepare")
+    def prepare_links() -> LinkStatusOut:
+        return links.prepare()
+
+    @app.post("/v1/links")
+    def check_link(body: LinkIn) -> LinkOut:
+        return links.check(body)
 
     @app.post("/v1/chat")
     def chat(body: ChatIn) -> ChatOut:

@@ -20,6 +20,8 @@ class LoginScreen extends StatefulWidget {
   final ServerSettings settings;
   final ApiBuilder buildApi;
   final void Function(Session session) onLogin;
+
+  /// Sunucuya ulaşılamadığında hata kutusundan açılır; normalde ekranda ayar düğmesi yoktur.
   final VoidCallback onSettings;
 
   /// Giriş ekranına neden dönüldüğü (ör. süresi dolan oturum).
@@ -37,6 +39,9 @@ class _LoginScreenState extends State<LoginScreen> {
   /// Giriş yerine hesap açma formu gösteriliyor.
   bool _creating = false;
   bool _busy = false;
+
+  /// Hata yanlış adres veya API anahtarından kaynaklanıyor olabilir.
+  bool _serverProblem = false;
   String? _error;
 
   @override
@@ -52,12 +57,15 @@ class _LoginScreenState extends State<LoginScreen> {
     final problem = _name.text.trim().isEmpty || _password.text.isEmpty
         ? 'Kullanıcı adını ve parolayı yazın.'
         : widget.settings.uri == null
-        ? 'Sunucu adresi geçersiz. Ayarlardan düzeltin.'
+        ? 'Sunucu adresi geçersiz.'
         : _creating
         ? newPasswordProblem(_password.text, _again.text)
         : null;
     if (problem != null) {
-      setState(() => _error = problem);
+      setState(() {
+        _error = problem;
+        _serverProblem = widget.settings.uri == null;
+      });
       return;
     }
     setState(() {
@@ -67,11 +75,14 @@ class _LoginScreenState extends State<LoginScreen> {
     final api = widget.buildApi(widget.settings);
     Session? session;
     String? error;
+    var serverProblem = false;
     try {
       final enter = _creating ? api.register : api.login;
       session = await enter(_name.text.trim(), _password.text);
     } on ApiException catch (e) {
       error = e.message;
+      serverProblem =
+          e.statusCode == null || e.message.contains('API anahtarı');
     } catch (_) {
       error = 'Sunucudan beklenmeyen yanıt geldi.';
     } finally {
@@ -81,6 +92,7 @@ class _LoginScreenState extends State<LoginScreen> {
     setState(() {
       _busy = false;
       _error = error;
+      _serverProblem = serverProblem;
     });
     if (session != null) widget.onLogin(session);
   }
@@ -178,7 +190,15 @@ class _LoginScreenState extends State<LoginScreen> {
                           ],
                           if (message != null) ...[
                             const SizedBox(height: 16),
-                            ErrorNote(message),
+                            ErrorNote(
+                              message,
+                              action: _error != null && _serverProblem
+                                  ? TextButton(
+                                      onPressed: widget.onSettings,
+                                      child: const Text('Sunucu ayarları'),
+                                    )
+                                  : null,
+                            ),
                           ],
                           const SizedBox(height: 20),
                           FilledButton(
@@ -210,14 +230,6 @@ class _LoginScreenState extends State<LoginScreen> {
                             ],
                           ),
                         ],
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: TextButton(
-                        onPressed: _busy ? null : widget.onSettings,
-                        child: const Text('Ayarlar'),
                       ),
                     ),
                   ],

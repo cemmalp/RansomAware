@@ -22,6 +22,10 @@ class FakeServer {
   bool watchAvailable = true;
   bool watching = false;
 
+  /// `/v1/links` durumu; boşsa sanal makine kurulu değildir.
+  String? linkMachine = 'ready';
+  http.Response? linkReply;
+
   late final client = MockClient(_handle);
 
   RansomAwareApi api(ServerSettings s) =>
@@ -85,6 +89,16 @@ class FakeServer {
           RegExp(r'filename="([^"]+)"').firstMatch(req.body)!.group(1)!,
         );
         return _json(sampleResult());
+      case ('GET', '/v1/links') || ('POST', '/v1/links/prepare'):
+        if (linkMachine == null && req.method == 'POST') {
+          return _json({'detail': 'Sanal makine kurulu değil.'}, 409);
+        }
+        return _json({
+          'available': linkMachine != null,
+          'state': linkMachine ?? 'off',
+        });
+      case ('POST', '/v1/links'):
+        return linkReply!;
       case ('POST', '/v1/password'):
         final body = jsonDecode(req.body) as Map<String, dynamic>;
         if (users[user] != body['current_password']) {

@@ -18,6 +18,7 @@ import '../widgets/result_view.dart';
 import 'chat_screen.dart';
 import 'folder_screen.dart';
 import 'history_screen.dart';
+import 'link_screen.dart';
 import 'quarantine_screen.dart';
 
 /// Giriş yapmış kullanıcının ana ekranı. Oturum ve ayarları [AuthGate] yönetir.
@@ -162,6 +163,10 @@ class _HomeScreenState extends State<HomeScreen> {
     if (mounted) setState(() => _recentVersion++);
   }
 
+  void _openLinks() => _open(
+    (_) => LinkScreen(createApi: widget.createApi, historyStore: _history),
+  );
+
   void _openHistory() => _open((_) => HistoryScreen(store: _history));
 
   void _openChat() {
@@ -193,6 +198,7 @@ class _HomeScreenState extends State<HomeScreen> {
         scan: _scan,
         onPick: _pick,
         onScanFolder: _scanFolder,
+        onCheckLink: _openLinks,
         onAnalyze: _scan.analyze,
       );
       return Scaffold(

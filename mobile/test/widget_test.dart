@@ -66,6 +66,7 @@ void main() {
 
     await tester.tap(find.text('Hızlı'));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(analyze);
     await tester.runAsync(() async {
       await tester.tap(analyze);
       await Future<void>.delayed(const Duration(milliseconds: 300));

@@ -146,6 +146,13 @@ class AnalysisPipeline:
         inspector = ArchiveInspector(self._judge_member, lambda e: baseline_level(e, self._s))
         return evidence.model_copy(update={"archive": inspector.inspect(sample.path.read_bytes())})
 
+    def adopt(self, evidence: Evidence) -> Evidence:
+        """Sanal makinede çıkarılmış kanıtı bu bilgisayarın raporu ve modeliyle tamamlar."""
+        dynamic = self._reports.get(evidence.sample.sha256)
+        return self.with_prediction(
+            evidence.model_copy(update={"dynamic": dynamic, "prediction": None})
+        )
+
     def _judge_member(self, data: bytes, name: str) -> Evidence:
         """Arşivden bellekte okunan bir dosyanın kanıtı; diske yazılmaz."""
         sha = hashlib.sha256(data).hexdigest()

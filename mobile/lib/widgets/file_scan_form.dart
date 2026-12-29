@@ -4,6 +4,7 @@ import '../api/models.dart';
 import '../file_scan.dart';
 import '../format.dart';
 import 'layout.dart';
+import 'mode_picker.dart';
 import 'turtle_progress.dart';
 
 /// Kontrol paneli: dosya/klasör seçimi, tarama modu, ilerleme ve hata.
@@ -13,12 +14,14 @@ class FileScanForm extends StatelessWidget {
     required this.scan,
     required this.onPick,
     required this.onScanFolder,
+    required this.onCheckLink,
     required this.onAnalyze,
   });
 
   final FileScanController scan;
   final VoidCallback onPick;
   final VoidCallback onScanFolder;
+  final VoidCallback onCheckLink;
   final VoidCallback onAnalyze;
 
   @override
@@ -77,27 +80,16 @@ class FileScanForm extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: 24),
-        Text('Tarama türü', style: type.titleSmall),
         const SizedBox(height: 8),
-        RadioGroup<AnalysisMode>(
-          groupValue: scan.mode,
-          onChanged: (mode) {
-            if (mode != null && !scan.busy) scan.setMode(mode);
-          },
-          child: PanelList(
-            children: [
-              for (final mode in AnalysisMode.values)
-                RadioListTile<AnalysisMode>(
-                  value: mode,
-                  enabled: !scan.busy,
-                  dense: true,
-                  contentPadding: const EdgeInsets.only(left: 4, right: 12),
-                  title: Text(mode.label),
-                  subtitle: Text(mode.description),
-                ),
-            ],
-          ),
+        OutlinedButton(
+          onPressed: scan.busy ? null : onCheckLink,
+          child: const Text('Link kontrol et'),
+        ),
+        const SizedBox(height: 24),
+        ModePicker(
+          mode: scan.mode,
+          enabled: !scan.busy,
+          onChanged: scan.setMode,
         ),
         const SizedBox(height: 16),
         FilledButton(

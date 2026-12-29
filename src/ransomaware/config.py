@@ -73,6 +73,11 @@ class Settings(BaseSettings):
     raw_reports_dir: Path = Path("data/reports/raw")
     samples_dir: Path = Path("samples")
 
+    # --- Bağlantı kontrolü (sanal makine) ------------------------------------
+    link_vm_name: str = "RansomAware-Link"
+    link_vm_snapshot: str = "hazir"
+    link_vm_port: int = Field(default=8770, ge=1, le=65535)
+
     # --- HTTP API (mobil uygulama) ------------------------------------------
     # Ayarlıysa her istek ``X-API-Key`` başlığıyla gelmelidir. Yerel ağa açmak için zorunludur.
     api_key: SecretStr | None = None
