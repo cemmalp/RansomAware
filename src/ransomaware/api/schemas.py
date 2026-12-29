@@ -10,7 +10,6 @@ from pydantic import BaseModel, Field, SecretStr
 
 from ransomaware.accounts import HistoryKind
 from ransomaware.agents.chat import Role
-from ransomaware.decision import risk_score
 from ransomaware.details import technical_details
 from ransomaware.domain import (
     AnalysisMode,
@@ -21,6 +20,7 @@ from ransomaware.domain import (
 )
 from ransomaware.links.checker import MachineState
 from ransomaware.links.protocol import MAX_URL
+from ransomaware.score import shown_score
 
 SHA256_PATTERN = r"^[0-9a-fA-F]{64}$"
 # Kullanıcıya gösterilen açıklamanın ve asistan yanıtlarının en fazla uzunluğu
@@ -72,7 +72,7 @@ class AnalysisOut(BaseModel):
             size=e.sample.size,
             risk_level=r.risk_level,
             risk_label=r.risk_level.label_tr,
-            risk_score=risk_score(r.risk_level, e),
+            risk_score=shown_score(r.risk_level, e),
             explanation=r.explanation,
             model_probability=e.prediction.probability if e.prediction else None,
             findings=[

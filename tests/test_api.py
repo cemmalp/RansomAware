@@ -68,7 +68,7 @@ def test_upload_is_deleted_and_never_reported_safe_without_model(settings: Setti
     sha = hashlib.sha256(PAYLOAD).hexdigest()
     assert body["sha256"] == sha
     assert body["file_name"] == "fatura.pdf.exe"  # istemcinin yol parçaları atıldı
-    assert 50 <= body["risk_score"] <= 79
+    assert 66 <= body["risk_score"] <= 80
     assert body["risk_level"] == "supheli"  # "fatura.pdf.exe" programı belge gibi gösteriyor
     assert body["details"] == []  # teknik ayrıntılar yalnızca ayrıntılı taramada
     assert "path" not in r.text and str(settings.quarantine_dir) not in r.text

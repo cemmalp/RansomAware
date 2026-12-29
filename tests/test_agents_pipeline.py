@@ -19,6 +19,7 @@ from ransomaware.dynamic import LocalReportStore
 from ransomaware.explanations import CORRECTED, DEFAULT_UNCERTAIN
 from ransomaware.ingest import SampleResolver
 from ransomaware.pipeline import AnalysisPipeline
+from ransomaware.score import SHOWN_BANDS, shown_score
 from ransomaware.static import StaticAnalyzer
 from tests.conftest import make_evidence
 from tests.fakes import (
@@ -106,15 +107,16 @@ def test_two_kinds_of_strong_findings_are_at_least_suspicious(
 
 
 def test_score_always_matches_the_verdict() -> None:
-    edges = [SCORE_BANDS[lv] for lv in SCORE_BANDS]
-    assert edges[0][0] == 1
-    assert edges[-1][1] == 100
-    assert all(a[1] + 1 == b[0] for a, b in pairwise(edges))
-    for level, (low, high) in SCORE_BANDS.items():
+    for bands in (SCORE_BANDS, SHOWN_BANDS):
+        edges = list(bands.values())
+        assert edges[0][0] == 1
+        assert edges[-1][1] == 100
+        assert all(a[1] + 1 == b[0] for a, b in pairwise(edges))
+    for level, (low, high) in SHOWN_BANDS.items():
         for p in (None, 0.0, 0.3, 0.72, 1.0):
             for n in range(6):
                 ev = _with_strong_findings(make_evidence(probability=p), *"abcdef"[:n])
-                assert low <= risk_score(level, ev) <= high
+                assert low <= shown_score(level, ev) <= high
 
 
 def test_score_follows_model_and_findings() -> None:
@@ -126,6 +128,16 @@ def test_score_follows_model_and_findings() -> None:
     unknown = make_evidence(probability=None, high_finding=False, is_pe=False)
     assert risk_score(RiskLevel.UNCERTAIN, unknown) == 40
     assert risk_score(RiskLevel.SAFE, unknown) == 1
+
+
+def test_shown_score_keeps_the_order_inside_a_verdict() -> None:
+    def shown(level: RiskLevel, p: float) -> int:
+        return shown_score(level, make_evidence(probability=p, high_finding=False))
+
+    assert [shown(RiskLevel.SAFE, p) for p in (0.01, 0.10, 0.19)] == [1, 23, 45]
+    assert [shown(RiskLevel.UNCERTAIN, p) for p in (0.20, 0.49)] == [46, 65]
+    assert [shown(RiskLevel.SUSPICIOUS, p) for p in (0.50, 0.79)] == [66, 80]
+    assert [shown(RiskLevel.HIGH_RISK, p) for p in (0.80, 1.0)] == [81, 100]
 
 
 def test_guardrail_keeps_high_risk_with_strong_finding(settings: Settings) -> None:

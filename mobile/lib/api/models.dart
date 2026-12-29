@@ -2,15 +2,19 @@
 library;
 
 enum RiskLevel {
-  safe('guvenli', 'Güvenli'),
-  suspicious('supheli', 'Şüpheli'),
-  highRisk('yuksek_risk', 'Yüksek Risk'),
-  uncertain('belirsiz', 'Belirsiz');
+  safe('guvenli', 'Güvenli', 1, 45),
+  suspicious('supheli', 'Şüpheli', 66, 80),
+  highRisk('yuksek_risk', 'Yüksek Risk', 81, 100),
+  uncertain('belirsiz', 'Belirsiz', 46, 65);
 
-  const RiskLevel(this.wire, this.label);
+  const RiskLevel(this.wire, this.label, this.minScore, this.maxScore);
 
   final String wire;
   final String label;
+
+  /// Şüphe puanının bu karardaki aralığı; sunucudaki `SHOWN_BANDS` ile aynıdır.
+  final int minScore;
+  final int maxScore;
 
   /// Karantina yalnızca riskli sonuçlarda önerilir; "Belirsiz" riskli sayılmaz.
   bool get risky => this == highRisk || this == suspicious;
@@ -155,7 +159,7 @@ class AnalysisResult {
     fileName: json['file_name'] as String? ?? '',
     size: (json['size'] as num?)?.toInt() ?? 0,
     riskLevel: RiskLevel.parse(json['risk_level'] as String?),
-    riskScore: (json['risk_score'] as num?)?.round().clamp(1, 100),
+    riskScore: _scoreOf(json),
     explanation: json['explanation'] as String? ?? '',
     modelProbability: (json['model_probability'] as num?)?.toDouble(),
     findings: [
@@ -174,6 +178,15 @@ class AnalysisResult {
     durationS: (json['duration_s'] as num?)?.toDouble() ?? 0,
     analyzedAt: DateTime.tryParse(json['analyzed_at'] as String? ?? ''),
   );
+
+  /// Geçmişte eski aralıklarla kaydedilmiş puanlar da kararın bugünkü aralığında gösterilir.
+  static int? _scoreOf(Map<String, dynamic> json) {
+    final level = RiskLevel.parse(json['risk_level'] as String?);
+    return (json['risk_score'] as num?)?.round().clamp(
+      level.minScore,
+      level.maxScore,
+    );
+  }
 
   /// Geçmiş kaydı için; [AnalysisResult.fromJson] ile aynı alan adları.
   Map<String, dynamic> toJson() => {

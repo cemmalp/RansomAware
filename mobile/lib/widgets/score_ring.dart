@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../api/models.dart';
+
 /// 1-100 arası puanı dolan bir halka içinde gösterir.
 class ScoreRing extends StatelessWidget {
   const ScoreRing({
@@ -89,13 +91,15 @@ class ScoreScale extends StatelessWidget {
   final int score;
   final Color color;
 
-  /// Sunucudaki `SCORE_BANDS` ile aynıdır.
-  static const bands = [
-    ('Güvenli', 1, 19),
-    ('Belirsiz', 20, 49),
-    ('Şüpheli', 50, 79),
-    ('Yüksek Risk', 80, 100),
+  static const levels = [
+    RiskLevel.safe,
+    RiskLevel.uncertain,
+    RiskLevel.suspicious,
+    RiskLevel.highRisk,
   ];
+
+  bool _holds(RiskLevel level) =>
+      score >= level.minScore && score <= level.maxScore;
 
   @override
   Widget build(BuildContext context) {
@@ -105,7 +109,7 @@ class ScoreScale extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          for (final (i, (name, from, to)) in bands.indexed) ...[
+          for (final (i, level) in levels.indexed) ...[
             if (i > 0) const SizedBox(width: 4),
             Expanded(
               child: Column(
@@ -113,15 +117,15 @@ class ScoreScale extends StatelessWidget {
                 children: [
                   Container(
                     height: 4,
-                    color: score >= from && score <= to
+                    color: _holds(level)
                         ? color
                         : theme.colorScheme.surfaceContainerHighest,
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    '$name\n$from-$to',
+                    '${level.label}\n${level.minScore}-${level.maxScore}',
                     style: theme.textTheme.labelSmall?.copyWith(
-                      color: score >= from && score <= to
+                      color: _holds(level)
                           ? theme.colorScheme.onSurface
                           : theme.hintColor,
                     ),

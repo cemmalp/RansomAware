@@ -29,6 +29,24 @@ void main() {
     expect(find.bySemanticsLabel(RegExp('üzerinden 93')), findsOneWidget);
   });
 
+  testWidgets('shows the four score ranges', (tester) async {
+    await show(tester, sampleResult());
+    for (final range in ['1-45', '46-65', '66-80', '81-100']) {
+      expect(find.textContaining('\n$range'), findsOneWidget);
+    }
+  });
+
+  test('scores saved with the old ranges still match their verdict', () {
+    int? score(String risk, int saved) => AnalysisResult.fromJson({
+      ...sampleResult(risk: risk),
+      'risk_score': saved,
+    }).riskScore;
+    expect(score('belirsiz', 40), 46);
+    expect(score('supheli', 59), 66);
+    expect(score('yuksek_risk', 80), 81);
+    expect(score('guvenli', 5), 5);
+  });
+
   testWidgets('old history records without a score still open', (tester) async {
     await show(tester, sampleResult()..remove('risk_score'));
     expect(find.byType(ScoreRing), findsNothing);

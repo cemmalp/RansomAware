@@ -83,7 +83,7 @@ class FileScanForm extends StatelessWidget {
         const SizedBox(height: 8),
         OutlinedButton(
           onPressed: scan.busy ? null : onCheckLink,
-          child: const Text('Link kontrol et'),
+          child: const Text('Linki kontrol et'),
         ),
         const SizedBox(height: 24),
         ModePicker(

@@ -11,9 +11,9 @@ from ransomaware.agents import AgentError, LLMConfig, build_client
 from ransomaware.agents.chat import ChatAgent, ChatTurn, Verdict
 from ransomaware.api.schemas import ChatIn, ChatOut
 from ransomaware.config import Settings
-from ransomaware.decision import risk_score
 from ransomaware.domain import Evidence
 from ransomaware.log import get_logger
+from ransomaware.score import shown_score
 
 log = get_logger(__name__)
 
@@ -40,7 +40,7 @@ class ChatService:
             raise HTTPException(404, "Bu dosyanın kaydı yok; sormak için dosyayı yeniden tarayın.")
         agent = self._get_agent()
         verdict = Verdict(
-            body.risk_level, body.explanation, score=risk_score(body.risk_level, evidence)
+            body.risk_level, body.explanation, score=shown_score(body.risk_level, evidence)
         )
         try:
             answer = agent.reply(

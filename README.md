@@ -30,10 +30,10 @@ Fidye yazılımları çoğunlukla e-posta ekleri, mesajlaşma uygulamaları ve i
 
   | Puan | Karar |
   |---|---|
-  | 1-19 | Güvenli |
-  | 20-49 | Belirsiz |
-  | 50-79 | Şüpheli |
-  | 80-100 | Yüksek Risk |
+  | 1-45 | Güvenli |
+  | 46-65 | Belirsiz |
+  | 66-80 | Şüpheli |
+  | 81-100 | Yüksek Risk |
 
   Puan bir olasılık değildir; model sonucu ile güçlü bulgulardan hesaplanır ve kararı değiştirmez.
 - **Sohbet asistanı:** Kullanıcı taranan dosyanın sonucunu sade dille sorabilir (Claude API anahtarı gerekir).
@@ -123,7 +123,7 @@ Kullanıcı (dosya yolu / URL)
 | `features/` | Sabit sıralı özellik vektörü |
 | `ml/` | Veri seti, sızıntısız bölme, eğitim, ölçütler, çıkarım |
 | `agents/` | Worker, Supervisor ve sohbet asistanı (Claude API) |
-| `decision.py`, `explanations.py` | Deterministik karar kuralları, şüphe puanı ve kullanıcıya gösterilen açıklamalar |
+| `decision.py`, `score.py`, `explanations.py` | Deterministik karar kuralları, gösterilen şüphe puanı ve açıklamalar |
 | `evidence_store.py` | Kanıtın JSON olarak saklanması |
 | `pipeline.py` | Uçtan uca analiz hattı (`model` / `single` / `dual`) |
 | `experiment.py` | Tek ajan / iki ajan karşılaştırması |
