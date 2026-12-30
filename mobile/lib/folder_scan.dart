@@ -136,6 +136,9 @@ class FolderScanner extends ChangeNotifier {
 
   bool running = false;
 
+  /// Son okunmaya başlanan dosya ve bu cihazdaki okunabilir yolu.
+  ({String path, String name})? reading;
+
   /// Sunucuya ulaşılamadığında taramayı durduran hata.
   String? fatalError;
 
@@ -181,14 +184,15 @@ class FolderScanner extends ChangeNotifier {
     while (!_cancelled && fatalError == null && _next < files.length) {
       final file = files[_next++];
       try {
-        final result = await source.read(
-          file,
-          (path) => api.analyzeFile(
+        final result = await source.read(file, (path) {
+          reading = (path: path, name: file.relativePath);
+          _notify();
+          return api.analyzeFile(
             path,
             fileName: file.name,
             mode: AnalysisMode.model,
-          ),
-        );
+          );
+        });
         _done.add(ScannedFile(file, result: result));
       } on ApiException catch (e) {
         // Bağlantı ve yetki hatası her dosyada tekrarlanır; taramayı durdurur.

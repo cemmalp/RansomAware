@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../api/client.dart';
 import '../api/models.dart';
+import '../widgets/chat_avatar.dart';
 import '../widgets/layout.dart';
 import '../widgets/risk_style.dart';
 
@@ -9,9 +10,17 @@ import '../widgets/risk_style.dart';
 ///
 /// Asistan yalnızca sunucudaki kanıtı okur; kararı değiştiremez, dosyaya dokunamaz.
 class ChatScreen extends StatefulWidget {
-  const ChatScreen({super.key, required this.result, required this.createApi});
+  const ChatScreen({
+    super.key,
+    required this.result,
+    required this.username,
+    required this.createApi,
+  });
 
   final AnalysisResult result;
+
+  /// Kullanıcının balonlarında baş harfi gösterilir.
+  final String username;
   final RansomAwareApi Function() createApi;
 
   static const suggestions = [
@@ -24,7 +33,8 @@ class ChatScreen extends StatefulWidget {
   State<ChatScreen> createState() => _ChatScreenState();
 }
 
-class _ChatScreenState extends State<ChatScreen> {
+class _ChatScreenState extends State<ChatScreen>
+    with SingleTickerProviderStateMixin {
   final _messages = <ChatMessage>[];
   final _input = TextEditingController();
   final _scroll = ScrollController();
@@ -32,10 +42,24 @@ class _ChatScreenState extends State<ChatScreen> {
   String? _error;
   int? _remaining;
 
+  /// Son cevabın ne kadarının ekrana yazıldığı (0-1).
+  late final AnimationController _typing;
+
   static const _maxChars = 600;
+
+  /// Cevabın akış hızı: harf başına geçen süre.
+  static const _perChar = Duration(milliseconds: 12);
+
+  @override
+  void initState() {
+    super.initState();
+    _typing = AnimationController(vsync: this, value: 1)
+      ..addListener(_followText);
+  }
 
   @override
   void dispose() {
+    _typing.dispose();
     _input.dispose();
     _scroll.dispose();
     super.dispose();
@@ -50,6 +74,7 @@ class _ChatScreenState extends State<ChatScreen> {
       _error = null;
       _input.clear();
     });
+    _typing.value = 1; // yarım kalan önceki cevap tamamlanır
     _scrollToEnd();
     final api = widget.createApi();
     try {
@@ -62,6 +87,7 @@ class _ChatScreenState extends State<ChatScreen> {
         _messages.add(ChatMessage.assistant(reply.answer));
         _remaining = reply.remainingQuestions;
       });
+      _startTyping(reply.answer);
     } on ApiException catch (e) {
       if (mounted) {
         setState(() {
@@ -83,6 +109,45 @@ class _ChatScreenState extends State<ChatScreen> {
       if (mounted) setState(() => _busy = false);
       _scrollToEnd();
     }
+  }
+
+  /// Sunucu cevabı tek parça gönderir; ekranda okunabilir hızda akıtılır.
+  void _startTyping(String answer) {
+    if (MediaQuery.disableAnimationsOf(context)) return;
+    _typing
+      ..duration = _perChar * answer.length
+      ..forward(from: 0);
+  }
+
+  /// Cevabın yazılmış kısmı; kelimeler ortadan bölünmez.
+  String _typed(String text) {
+    if (_typing.value == 1) return text;
+    final end = (text.length * _typing.value).floor();
+    final cut = text.substring(0, end).lastIndexOf(RegExp(r'\s'));
+    return cut < 0 ? '' : text.substring(0, cut);
+  }
+
+  /// Metin uzadıkça ekran aşağı kayar; kullanıcı yukarı çıktıysa yeri değişmez.
+  void _followText() {
+    if (!_scroll.hasClients || _scroll.position.extentAfter > 80) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scroll.hasClients) {
+        _scroll.jumpTo(_scroll.position.maxScrollExtent);
+      }
+    });
+  }
+
+  Widget _message(ChatMessage message) {
+    if (message.fromUser || message != _messages.last) {
+      return _Bubble(message: message, username: widget.username);
+    }
+    return AnimatedBuilder(
+      animation: _typing,
+      builder: (_, _) => _Bubble(
+        message: ChatMessage.assistant(_typed(message.content)),
+        username: widget.username,
+      ),
+    );
   }
 
   void _scrollToEnd() {
@@ -147,11 +212,13 @@ class _ChatScreenState extends State<ChatScreen> {
                             ),
                         ],
                       ),
-                    for (final m in _messages) _Bubble(message: m),
+                    for (final m in _messages) _message(m),
                     if (_busy)
-                      const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 8),
-                        child: Text('Asistan yazıyor…'),
+                      _Bubble(
+                        message: const ChatMessage.assistant(
+                          'Asistan yazıyor…',
+                        ),
+                        username: widget.username,
                       ),
                     if (_error != null)
                       Padding(
@@ -213,18 +280,17 @@ class _ChatScreenState extends State<ChatScreen> {
 }
 
 class _Bubble extends StatelessWidget {
-  const _Bubble({required this.message});
+  const _Bubble({required this.message, required this.username});
 
   final ChatMessage message;
+  final String username;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final mine = message.fromUser;
-    return Align(
-      alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+    final bubble = Flexible(
       child: Container(
-        margin: const EdgeInsets.symmetric(vertical: 4),
         padding: const EdgeInsets.all(12),
         constraints: const BoxConstraints(maxWidth: 560),
         decoration: BoxDecoration(
@@ -237,6 +303,19 @@ class _Bubble extends StatelessWidget {
           borderRadius: BorderRadius.circular(8),
         ),
         child: SelectableText(message.content),
+      ),
+    );
+    const gap = SizedBox(width: 8);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        mainAxisAlignment: mine
+            ? MainAxisAlignment.end
+            : MainAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: mine
+            ? [bubble, gap, ChatAvatar.user(username)]
+            : [const ChatAvatar.assistant(), gap, bubble],
       ),
     );
   }

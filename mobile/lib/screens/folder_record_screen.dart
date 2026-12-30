@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../api/models.dart';
 import '../history.dart';
 import '../widgets/folder_results.dart';
 import '../widgets/folder_summary_view.dart';
@@ -8,17 +9,23 @@ import 'result_detail_screen.dart';
 
 /// Geçmişteki bir klasör taramasının dosyaları.
 class FolderRecordScreen extends StatelessWidget {
-  const FolderRecordScreen({super.key, required this.record, this.previous});
+  const FolderRecordScreen({
+    super.key,
+    required this.record,
+    this.previous,
+    this.onAsk,
+  });
 
   final FolderRecord record;
 
   /// Aynı klasörün bundan önceki taraması (varsa).
   final FolderRecord? previous;
+  final void Function(AnalysisResult result)? onAsk;
 
   void _open(BuildContext context, FolderEntry f) => Navigator.push(
     context,
     MaterialPageRoute<void>(
-      builder: (_) => ResultDetailScreen(result: f.result!),
+      builder: (_) => ResultDetailScreen(result: f.result!, onAsk: onAsk),
     ),
   );
 

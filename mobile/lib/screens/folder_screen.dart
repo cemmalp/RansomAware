@@ -14,6 +14,7 @@ import '../widgets/bulk_quarantine.dart';
 import '../widgets/folder_results.dart';
 import '../widgets/folder_summary_view.dart';
 import '../widgets/layout.dart';
+import '../widgets/scan_terminal.dart';
 import '../widgets/turtle_progress.dart';
 import 'result_detail_screen.dart';
 
@@ -25,6 +26,7 @@ class FolderScreen extends StatefulWidget {
     required this.createApi,
     required this.historyStore,
     this.quarantineStore,
+    this.onAsk,
   });
 
   final String path;
@@ -33,6 +35,7 @@ class FolderScreen extends StatefulWidget {
 
   /// Boşsa karantina düğmesi gösterilmez.
   final QuarantineStore? quarantineStore;
+  final void Function(AnalysisResult result)? onAsk;
 
   @override
   State<FolderScreen> createState() => _FolderScreenState();
@@ -121,6 +124,7 @@ class _FolderScreenState extends State<FolderScreen> {
           filePath: gone ? null : s.file.path,
           quarantineStore: widget.quarantineStore,
           onQuarantined: () => _markQuarantined(s.file),
+          onAsk: widget.onAsk,
         ),
       ),
     );
@@ -367,6 +371,16 @@ class _Results extends StatelessWidget {
               value: total == 0 ? 0 : scanner.doneCount / total,
               walking: scanner.running,
             ),
+            // Alçak pencerede yer sonuç listesine kalır.
+            if (scanner.running &&
+                MediaQuery.sizeOf(context).height >= 600) ...[
+              const SizedBox(height: 12),
+              ScanTerminal(
+                steps: const ['Dosyaların içi okunuyor'],
+                path: scanner.reading?.path,
+                name: scanner.reading?.name,
+              ),
+            ],
             const SizedBox(height: 16),
             RiskSummary(count: scanner.count, errorCount: scanner.errorCount),
             if (scanner.fatalError != null) ...[

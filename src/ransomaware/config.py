@@ -55,9 +55,10 @@ class Settings(BaseSettings):
     chat_max_tokens: int = Field(default=4_000, gt=0)
     chat_max_user_messages: int = Field(default=10, ge=1)
     chat_max_message_chars: int = Field(default=600, gt=0)
-    # Sohbet için son taranan dosyaların kanıtı (örnek değil, yalnızca JSON); kullanıcıya özel
+    # Sohbet için son taranan dosyaların kanıtı (örnek değil, yalnızca JSON); kullanıcıya özel.
+    # Geçmişteki dosyalar da sorulabilsin diye sınır, birkaç büyük klasör taramasını kapsar.
     recent_evidence_dir: Path = Path.home() / ".ransomaware" / "recent"
-    recent_evidence_limit: int = Field(default=200, ge=1)
+    recent_evidence_limit: int = Field(default=2000, ge=1)
 
     # --- Dış veri kaynakları -------------------------------------------------
     malwarebazaar_auth_key: SecretStr | None = Field(

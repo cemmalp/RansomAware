@@ -83,6 +83,45 @@ void main() {
     expect(find.text('eski.exe'), findsOneWidget);
   });
 
+  testWidgets('past files and files in a past folder can be asked about', (
+    tester,
+  ) async {
+    await store.add(_result('eski.exe'));
+    await store.addFolder(
+      FolderRecord(
+        name: 'odev',
+        scannedAt: DateTime.utc(2026, 12, 21),
+        total: 1,
+        files: [
+          FolderEntry(
+            path: 'x.exe',
+            level: RiskLevel.highRisk,
+            result: _result('x.exe'),
+          ),
+        ],
+      ),
+    );
+    final asked = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: HistoryScreen(store: store, onAsk: (r) => asked.add(r.fileName)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('eski.exe'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Bu dosyayı sor'));
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('odev'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('x.exe').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Bu dosyayı sor'));
+    expect(asked, ['eski.exe', 'x.exe']);
+  });
+
   testWidgets('a lost connection is shown and can be retried', (tester) async {
     await store.add(_result('a.exe'));
     server.down = true;

@@ -69,7 +69,7 @@ void main() {
     await tester.ensureVisible(analyze);
     await tester.runAsync(() async {
       await tester.tap(analyze);
-      await Future<void>.delayed(const Duration(milliseconds: 300));
+      await tester.waitForScan();
     });
     await tester.pumpAndSettle();
 
@@ -117,7 +117,7 @@ void main() {
           size: 8,
         ),
       );
-      await Future<void>.delayed(const Duration(milliseconds: 300));
+      await tester.waitForScan();
     });
     await tester.pumpAndSettle();
 

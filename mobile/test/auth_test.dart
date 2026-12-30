@@ -245,7 +245,7 @@ void main() {
         channel.codec.encodeMethodCall(const MethodCall('shared')),
         (_) {},
       );
-      await Future<void>.delayed(const Duration(milliseconds: 400));
+      await tester.waitForScan();
     });
     await tester.pumpAndSettle();
     expect(server.analyzed, ['odev.txt']);

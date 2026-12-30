@@ -7,10 +7,17 @@ import 'pickers.dart';
 
 /// Ana ekrandaki tek dosya taramasının durumu: seçilen dosya, mod, sonuç ve hata.
 class FileScanController extends ChangeNotifier {
-  FileScanController({required this.historyStore, required this.createApi});
+  FileScanController({
+    required this.historyStore,
+    required this.createApi,
+    this.minBusy = const Duration(seconds: 2),
+  });
 
   final HistoryStore historyStore;
   final RansomAwareApi Function() createApi;
+
+  /// Hızlı mod çok kısa sürer; tarama ekranı görülebilsin diye sonuç en erken bu sürede gelir.
+  final Duration minBusy;
 
   PickedFile? _file;
   AnalysisMode _mode = AnalysisMode.model;
@@ -55,12 +62,14 @@ class FileScanController extends ChangeNotifier {
       _error = null;
     });
     final api = createApi();
+    final shown = Future<void>.delayed(minBusy);
     try {
       final result = await api.analyzeFile(
         file.path,
         fileName: file.name,
         mode: _mode,
       );
+      await shown;
       _update(() {
         _result = result;
         _resultPath = file.path;

@@ -17,6 +17,7 @@ class HistoryTile extends StatelessWidget {
     required this.record,
     this.all = const [],
     this.onRemove,
+    this.onAsk,
   });
 
   final HistoryRecord record;
@@ -26,6 +27,9 @@ class HistoryTile extends StatelessWidget {
 
   /// Verilirse satırın sonunda "Kaydı sil" düğmesi gösterilir.
   final VoidCallback? onRemove;
+
+  /// Verilirse açılan sonuçtan sohbet asistanına sorulabilir.
+  final void Function(AnalysisResult result)? onAsk;
 
   @override
   Widget build(BuildContext context) {
@@ -48,9 +52,13 @@ class HistoryTile extends StatelessWidget {
           r,
           all.map((h) => h.entry).whereType<FolderRecord>(),
         ),
+        onAsk: onAsk,
       ),
-      final AnalysisResult r => ResultDetailScreen(result: r),
-      DownloadRecord(:final result?) => ResultDetailScreen(result: result),
+      final AnalysisResult r => ResultDetailScreen(result: r, onAsk: onAsk),
+      DownloadRecord(:final result?) => ResultDetailScreen(
+        result: result,
+        onAsk: onAsk,
+      ),
       _ => null,
     };
     return ListTile(

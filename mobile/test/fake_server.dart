@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:ransomaware_mobile/api/client.dart';
@@ -148,4 +149,15 @@ class FakeServer {
     code,
     headers: {'content-type': 'application/json; charset=utf-8', ...headers},
   );
+}
+
+extension ScanWait on WidgetTester {
+  /// `runAsync` içinde çağrılır: dosya gerçek diskten okunur ve sonuç, tarama ekranı
+  /// görülebilsin diye en erken 2 saniyede gelir (`FileScanController.minBusy`).
+  Future<void> waitForScan() async {
+    for (var i = 0; i < 25; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      await pump(const Duration(milliseconds: 100));
+    }
+  }
 }

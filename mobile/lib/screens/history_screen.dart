@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../api/client.dart';
+import '../api/models.dart';
 import '../history.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/history_tile.dart';
@@ -10,7 +11,7 @@ import '../widgets/layout.dart';
 
 /// Hesabın geçmişi; bir kayda dokununca sonuç gerekçesiyle açılır.
 class HistoryScreen extends StatefulWidget {
-  const HistoryScreen({super.key, required this.store})
+  const HistoryScreen({super.key, required this.store, this.onAsk})
     : kinds = const {HistoryKind.scan, HistoryKind.folder},
       title = 'Geçmiş',
       emptyTitle = 'Henüz analiz yok',
@@ -18,7 +19,7 @@ class HistoryScreen extends StatefulWidget {
       refreshEvery = null;
 
   /// Auto Watch açıkken yeni inen dosyalar listeye kendiliğinden eklenir.
-  const HistoryScreen.downloads({super.key, required this.store})
+  const HistoryScreen.downloads({super.key, required this.store, this.onAsk})
     : kinds = const {HistoryKind.download},
       title = 'İndirme geçmişi',
       emptyTitle = 'Henüz indirme kontrolü yok',
@@ -27,6 +28,7 @@ class HistoryScreen extends StatefulWidget {
       refreshEvery = const Duration(seconds: 4);
 
   final HistoryStore store;
+  final void Function(AnalysisResult result)? onAsk;
   final Set<HistoryKind> kinds;
   final String title;
   final String emptyTitle;
@@ -139,6 +141,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                             record: r,
                             all: records,
                             onRemove: () => _run(() => widget.store.remove(r)),
+                            onAsk: widget.onAsk,
                           ),
                       ],
                     ),

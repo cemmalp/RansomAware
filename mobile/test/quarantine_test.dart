@@ -176,6 +176,67 @@ void main() {
     expect(stored(), isEmpty);
   });
 
+  testWidgets('the button follows the file in and out of quarantine', (
+    tester,
+  ) async {
+    Future<void> settle(Future<void> Function() action) async {
+      await tester.runAsync(() async {
+        await action();
+        for (var i = 0; i < 4; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+          await tester.pump(const Duration(milliseconds: 400));
+        }
+      });
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> tap(Finder finder) => settle(() => tester.tap(finder));
+    Future<void> show() => settle(
+      () => tester.pumpWidget(
+        MaterialApp(
+          home: ResultDetailScreen(
+            key: UniqueKey(),
+            result: _result(),
+            onDetailed: () async => _result(),
+            filePath: file.path,
+            quarantineStore: store,
+          ),
+        ),
+      ),
+    );
+    Future<void> quarantine() async {
+      await tap(find.text('Karantinaya al'));
+      await tap(find.text('Karantinaya al').last);
+      expect(find.text('Karantinayı aç'), findsOneWidget);
+      expect(find.text('Karantinaya al'), findsNothing);
+    }
+
+    await show();
+    await quarantine();
+
+    // Ekran yeniden açılsa da dosyanın karantinada olduğu bilinir.
+    await show();
+    expect(find.text('Karantinayı aç'), findsOneWidget);
+
+    await tap(find.text('Karantinayı aç'));
+    await tap(find.byTooltip('Geri yükle'));
+    await tap(find.text('Geri yükle').last);
+    expect(file.existsSync(), isTrue);
+    await tap(find.byTooltip('Back'));
+    expect(find.text('Karantinaya al'), findsOneWidget);
+    expect(find.text('Karantinayı aç'), findsNothing);
+    expect(find.text('Ayrıntılı tara'), findsOneWidget);
+
+    await quarantine();
+    await tap(find.text('Karantinayı aç'));
+    await tap(find.byTooltip('Kalıcı sil'));
+    await tap(find.text('Kalıcı sil').last);
+    await tap(find.byTooltip('Back'));
+    expect(find.textContaining('kalıcı olarak silindi'), findsOneWidget);
+    expect(find.text('Karantinayı aç'), findsNothing);
+    expect(find.text('Karantinaya al'), findsNothing);
+  });
+
   testWidgets('no button for safe files or history records', (tester) async {
     Future<void> show(AnalysisResult r, String? path) => tester.pumpWidget(
       MaterialApp(

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import '../api/models.dart';
@@ -5,7 +7,11 @@ import '../quarantine.dart';
 import '../screens/quarantine_screen.dart';
 import 'confirm_dialog.dart';
 
+enum _Status { inPlace, quarantined, deleted }
+
 /// "Karantinaya al" düğmesi; onay ister, sonra durumu gösterir.
+///
+/// Dosya karantinadan geri yüklenirse düğme yeniden "Karantinaya al" olur.
 class QuarantineButton extends StatefulWidget {
   const QuarantineButton({
     super.key,
@@ -14,6 +20,7 @@ class QuarantineButton extends StatefulWidget {
     required this.result,
     this.enabled = true,
     this.onQuarantined,
+    this.onRestored,
   });
 
   final QuarantineStore store;
@@ -21,6 +28,7 @@ class QuarantineButton extends StatefulWidget {
   final AnalysisResult result;
   final bool enabled;
   final VoidCallback? onQuarantined;
+  final VoidCallback? onRestored;
 
   @override
   State<QuarantineButton> createState() => _QuarantineButtonState();
@@ -28,8 +36,53 @@ class QuarantineButton extends StatefulWidget {
 
 class _QuarantineButtonState extends State<QuarantineButton> {
   bool _busy = false;
-  bool _done = false;
+  _Status _status = _Status.inPlace;
+
+  /// Bu düğmeyle alınan dosyanın karantina kaydı.
+  String? _itemId;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.store.addListener(_sync);
+    _sync();
+  }
+
+  @override
+  void dispose() {
+    widget.store.removeListener(_sync);
+    super.dispose();
+  }
+
+  /// Dosyanın gerçekte nerede olduğuna bakar: karantinada, eski yerinde veya silinmiş.
+  Future<void> _sync() async {
+    if (_busy) return; // _run kendi sonucunu yazar
+    final _Status status;
+    try {
+      if (await widget.store.holds(
+        widget.path,
+        widget.result.sha256,
+        id: _itemId,
+      )) {
+        status = _Status.quarantined;
+      } else if (_status == _Status.inPlace ||
+          await File(widget.path).exists()) {
+        status = _Status.inPlace;
+      } else {
+        status = _Status.deleted;
+      }
+    } on FileSystemException {
+      return; // klasör okunamadı; son bilinen durum kalır
+    }
+    if (!mounted || _busy || status == _status) return;
+    final restored = status == _Status.inPlace;
+    setState(() {
+      _status = status;
+      if (restored) _itemId = null;
+    });
+    if (restored) widget.onRestored?.call();
+  }
 
   Future<void> _run() async {
     final confirmed = await confirm(
@@ -47,9 +100,12 @@ class _QuarantineButtonState extends State<QuarantineButton> {
       _error = null;
     });
     try {
-      await widget.store.add(widget.path, widget.result);
+      final item = await widget.store.add(widget.path, widget.result);
       if (!mounted) return;
-      setState(() => _done = true);
+      setState(() {
+        _itemId = item.id;
+        _status = _Status.quarantined;
+      });
       widget.onQuarantined?.call();
     } on QuarantineException catch (e) {
       if (mounted) setState(() => _error = e.message);
@@ -63,7 +119,10 @@ class _QuarantineButtonState extends State<QuarantineButton> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    if (_done) {
+    if (_status == _Status.deleted) {
+      return const Text('Dosya karantinadan kalıcı olarak silindi.');
+    }
+    if (_status == _Status.quarantined) {
       return Row(
         mainAxisSize: MainAxisSize.min,
         children: [

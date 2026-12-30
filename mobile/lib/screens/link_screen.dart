@@ -15,10 +15,12 @@ import 'chat_screen.dart';
 class LinkScreen extends StatefulWidget {
   const LinkScreen({
     super.key,
+    required this.username,
     required this.createApi,
     required this.historyStore,
   });
 
+  final String username;
   final RansomAwareApi Function() createApi;
   final HistoryStore historyStore;
 
@@ -50,7 +52,11 @@ class _LinkScreenState extends State<LinkScreen> {
   void _openChat(AnalysisResult result) => Navigator.push(
     context,
     MaterialPageRoute<void>(
-      builder: (_) => ChatScreen(result: result, createApi: widget.createApi),
+      builder: (_) => ChatScreen(
+        result: result,
+        username: widget.username,
+        createApi: widget.createApi,
+      ),
     ),
   );
 

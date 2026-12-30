@@ -1,18 +1,25 @@
 import 'package:flutter/material.dart';
 
 import '../api/client.dart';
+import '../api/models.dart';
 import '../history.dart';
 import 'history_tile.dart';
 import 'layout.dart';
 
 /// Ana ekranda sonuç yokken gösterilen son taramalar.
 class RecentScans extends StatefulWidget {
-  const RecentScans({super.key, required this.store, required this.onShowAll});
+  const RecentScans({
+    super.key,
+    required this.store,
+    required this.onShowAll,
+    this.onAsk,
+  });
 
   static const _shown = 6;
 
   final HistoryStore store;
   final VoidCallback onShowAll;
+  final void Function(AnalysisResult result)? onAsk;
 
   @override
   State<RecentScans> createState() => _RecentScansState();
@@ -88,7 +95,7 @@ class _RecentScansState extends State<RecentScans> {
           PanelList(
             children: [
               for (final r in records.take(RecentScans._shown))
-                HistoryTile(record: r, all: records),
+                HistoryTile(record: r, all: records, onAsk: widget.onAsk),
             ],
           ),
       ],

@@ -17,6 +17,7 @@ class ResultDetailScreen extends StatefulWidget {
     this.filePath,
     this.quarantineStore,
     this.onQuarantined,
+    this.onAsk,
   });
 
   final AnalysisResult result;
@@ -26,6 +27,9 @@ class ResultDetailScreen extends StatefulWidget {
   final String? filePath;
   final QuarantineStore? quarantineStore;
   final VoidCallback? onQuarantined;
+
+  /// Verilirse dosya sohbet asistanına sorulabilir.
+  final void Function(AnalysisResult result)? onAsk;
 
   @override
   State<ResultDetailScreen> createState() => _ResultDetailScreenState();
@@ -68,6 +72,7 @@ class _ResultDetailScreenState extends State<ResultDetailScreen> {
         setState(() => _quarantined = true);
         widget.onQuarantined?.call();
       },
+      onRestored: () => setState(() => _quarantined = false),
     );
   }
 
@@ -92,7 +97,14 @@ class _ResultDetailScreenState extends State<ResultDetailScreen> {
                     ),
                     const SizedBox(height: 8),
                   ],
-                  ResultView(result: _result, quarantine: _quarantineButton()),
+                  ResultView(
+                    result: _result,
+                    onAsk: switch (widget.onAsk) {
+                      final ask? => () => ask(_result),
+                      null => null,
+                    },
+                    quarantine: _quarantineButton(),
+                  ),
                   if (_error != null) ...[
                     const SizedBox(height: 16),
                     ErrorNote(_error!),

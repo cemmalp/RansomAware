@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import '../api/client.dart';
+import '../api/models.dart';
 import '../file_scan.dart';
 import '../history.dart';
 import '../pickers.dart';
@@ -150,6 +151,7 @@ class _HomeScreenState extends State<HomeScreen> {
         createApi: widget.createApi,
         historyStore: _history,
         quarantineStore: _quarantine,
+        onAsk: _openChat,
       ),
     );
     _folderOpen = false;
@@ -164,16 +166,24 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _openLinks() => _open(
-    (_) => LinkScreen(createApi: widget.createApi, historyStore: _history),
+    (_) => LinkScreen(
+      username: widget.username,
+      createApi: widget.createApi,
+      historyStore: _history,
+    ),
   );
 
-  void _openHistory() => _open((_) => HistoryScreen(store: _history));
+  void _openHistory() =>
+      _open((_) => HistoryScreen(store: _history, onAsk: _openChat));
 
-  void _openChat() {
-    final result = _scan.result;
-    if (result == null) return;
-    _open((_) => ChatScreen(result: result, createApi: widget.createApi));
-  }
+  /// Yeni taranan, geçmişteki ve klasör içindeki dosyalar aynı sohbeti kullanır.
+  void _openChat(AnalysisResult result) => _open(
+    (_) => ChatScreen(
+      result: result,
+      username: widget.username,
+      createApi: widget.createApi,
+    ),
+  );
 
   Widget? _quarantineButton() {
     final store = _quarantine;
@@ -247,6 +257,7 @@ class _HomeScreenState extends State<HomeScreen> {
         key: ValueKey(_recentVersion),
         store: _history,
         onShowAll: _openHistory,
+        onAsk: _openChat,
       );
     }
     return Column(
@@ -269,7 +280,7 @@ class _HomeScreenState extends State<HomeScreen> {
         const SizedBox(height: 8),
         ResultView(
           result: result,
-          onAsk: _openChat,
+          onAsk: () => _openChat(result),
           quarantine: _quarantineButton(),
         ),
       ],
@@ -308,8 +319,9 @@ class _HomeScreenState extends State<HomeScreen> {
           _NavButton(
             label: 'İndirme geçmişi',
             icon: Icons.download_outlined,
-            onPressed: () =>
-                _open((_) => HistoryScreen.downloads(store: _history)),
+            onPressed: () => _open(
+              (_) => HistoryScreen.downloads(store: _history, onAsk: _openChat),
+            ),
           ),
         ],
         _NavButton(

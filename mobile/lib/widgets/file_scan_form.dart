@@ -5,6 +5,7 @@ import '../file_scan.dart';
 import '../format.dart';
 import 'layout.dart';
 import 'mode_picker.dart';
+import 'scan_terminal.dart';
 import 'turtle_progress.dart';
 
 /// Kontrol paneli: dosya/klasör seçimi, tarama modu, ilerleme ve hata.
@@ -106,6 +107,18 @@ class FileScanForm extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           const TurtleProgress(),
+          const SizedBox(height: 12),
+          ScanTerminal(
+            steps: [
+              'Dosya okunuyor',
+              'Şüpheli izler aranıyor',
+              'Model ve kurallar değerlendiriyor',
+              if (scan.mode == AnalysisMode.dual)
+                'Yapay zekâ ajanları inceliyor',
+            ],
+            path: file?.path,
+            name: file?.name,
+          ),
         ],
         if (scan.error != null) ...[
           const SizedBox(height: 16),

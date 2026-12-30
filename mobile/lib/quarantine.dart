@@ -1,8 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
 
 import 'api/models.dart';
 
@@ -69,8 +69,10 @@ class QuarantineItem {
 /// Dosyanın baytları karıştırılarak uzantısı farklı bir dosyaya yazılır; böylece yanlışlıkla
 /// çalıştırılamaz. Bu bir şifreleme değildir, amaç yalnızca dosyayı etkisiz kılmaktır.
 /// Asıl dosya, kopyanın özeti doğrulanmadan silinmez.
-class QuarantineStore {
-  const QuarantineStore(this.dir);
+///
+/// Bir dosya karantinaya girince veya çıkınca dinleyenlere haber verir.
+class QuarantineStore extends ChangeNotifier {
+  QuarantineStore(this.dir);
 
   /// Yalnızca Windows'ta vardır: Android'de seçilen dosya zaten geçici bir kopyadır ve
   /// aslını taşımak mümkün değildir.
@@ -130,6 +132,7 @@ class QuarantineStore {
           'olmayabilir.',
         );
       }
+      notifyListeners();
       return item;
     } on QuarantineException {
       await _discard(id, part);
@@ -159,6 +162,18 @@ class QuarantineStore {
       }
     }
     return items..sort((a, b) => b.quarantinedAt.compareTo(a.quarantinedAt));
+  }
+
+  /// [path] konumundan alınan dosya şu an karantinada mı? [id] biliniyorsa o kayda bakılır.
+  Future<bool> holds(String path, String sha256, {String? id}) async {
+    final items = await list();
+    if (id != null) return items.any((i) => i.id == id);
+    // Dosya yerindeyse karantinadaki eski bir kopyadır; bu dosya hâlâ açıktadır.
+    if (await File(path).exists()) return false;
+    final original = File(path).absolute.path;
+    return items.any(
+      (i) => i.originalPath == original && i.sha256 == sha256.toLowerCase(),
+    );
   }
 
   /// Dosyayı eski yerine koyar ve yeni yolunu döndürür. Aynı adda dosya varsa üzerine yazmaz.
@@ -197,6 +212,7 @@ class QuarantineStore {
       throw const QuarantineException('Dosya karantinadan silinemedi.');
     }
     await _tryDelete(_meta(item.id));
+    notifyListeners();
   }
 
   // ---------------------------------------------------------------- yardımcılar
