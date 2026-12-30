@@ -141,14 +141,14 @@ class AccountStore:
         Yanlış denemeler giriş denemeleriyle birlikte sayılır; açık kalmış bir oturumla parola
         tahmin edilemez.
         """
-        self._check_lock(session.username)
+        self._reserve_attempt(session.username)
         with self._db() as db:
             row = db.execute(
                 "SELECT password FROM users WHERE id = ?", (session.user_id,)
             ).fetchone()
         if row is None or not _password_matches(current, row[0]):
-            self._count_failure(session.username)
             raise WrongPasswordError("Şu anki parola yanlış.")
+        self._clear_failures(session.username)
         if new == current:
             raise AccountError("Yeni parola eskisinden farklı olmalı.")
         self._set_password(session.username, new, keep_session=session.key)
@@ -187,7 +187,7 @@ class AccountStore:
     def login(self, name: str, password: str) -> tuple[str, Session] | None:
         """Doğruysa yeni oturum anahtarı döndürür; ad mı parola mı yanlış, söylemez."""
         name = _normalize(name)
-        self._check_lock(name)
+        self._reserve_attempt(name)
         with self._db() as db:
             row = db.execute(
                 "SELECT id, password, demo FROM users WHERE name = ?", (name,)
@@ -195,7 +195,6 @@ class AccountStore:
         # Kullanıcı yoksa da aynı hesap yapılır; yanıt süresi adın varlığını ele vermez.
         correct = _password_matches(password, row[1] if row else _DUMMY_HASH)
         if row is None or not correct or (row[2] and not self._allow_demo):
-            self._count_failure(name)
             return None
         self._clear_failures(name)
 
@@ -276,23 +275,23 @@ class AccountStore:
         finally:
             db.close()
 
-    def _check_lock(self, name: str) -> None:
-        with self._failures_lock:
-            count, since = self._failures.get(name, (0, 0.0))
-            if count >= _MAX_FAILURES and time.monotonic() - since < _LOCK_S:
-                raise LoginLockedError("Çok fazla yanlış deneme. Biraz bekleyip tekrar deneyin.")
+    def _reserve_attempt(self, name: str) -> None:
+        """Denemeyi parola denetlenmeden önce sayar; doğru parola sayacı sıfırlar.
 
-    def _clear_failures(self, name: str) -> None:
-        with self._failures_lock:
-            self._failures.pop(name, None)
-
-    def _count_failure(self, name: str) -> None:
+        Sonradan sayılsaydı aynı anda gönderilen denemelerin hepsi sınırı geçerdi.
+        """
         now = time.monotonic()
         with self._failures_lock:
             # Süresi dolanlar atılır; uydurma adlarla bellek doldurulamaz.
             self._failures = {n: f for n, f in self._failures.items() if now - f[1] < _LOCK_S}
             count, _ = self._failures.get(name, (0, now))
+            if count >= _MAX_FAILURES:
+                raise LoginLockedError("Çok fazla yanlış deneme. Biraz bekleyip tekrar deneyin.")
             self._failures[name] = (count + 1, now)
+
+    def _clear_failures(self, name: str) -> None:
+        with self._failures_lock:
+            self._failures.pop(name, None)
 
 
 def _normalize(name: str) -> str:

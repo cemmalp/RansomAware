@@ -153,6 +153,8 @@ def test_toast_passes_text_as_data(monkeypatch: pytest.MonkeyPatch) -> None:
 
     (call,) = calls
     assert call["args"][-1] == TOAST_SCRIPT  # komut her zaman sabit
+    # Adıyla çağrılsaydı bulunulan klasördeki sahte bir powershell.exe çalışabilirdi.
+    assert call["args"][0].endswith("powershell.exe") and "System32" in call["args"][0]
     assert "Remove-Item" not in " ".join(call["args"])
     text = call["env"]["RANSOMAWARE_TOAST_TEXT"]
     assert "Remove-Item" in text and "\u202e" not in text

@@ -6,7 +6,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Annotated
 
-from fastapi import FastAPI, File, Path, Query, UploadFile
+from fastapi import FastAPI, File, Query, UploadFile
 from starlette.concurrency import run_in_threadpool
 
 from ransomaware.accounts import AccountStore, HistoryKind
@@ -16,7 +16,6 @@ from ransomaware.api.chat import ChatFactory, ChatService
 from ransomaware.api.downloads import DownloadGuard
 from ransomaware.api.links import LinkService
 from ransomaware.api.schemas import (
-    SHA256_PATTERN,
     AnalysisOut,
     ChatIn,
     ChatOut,
@@ -68,6 +67,7 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         yield
+        await run_in_threadpool(guard.stop)
         await run_in_threadpool(checker.close)
 
     app = FastAPI(
@@ -84,7 +84,7 @@ def create_app(
         api_key=settings.api_key,
         local_only=local_only,
         session=store.session,
-        max_body=settings.max_file_bytes + _MULTIPART_OVERHEAD,
+        max_upload=settings.max_file_bytes + _MULTIPART_OVERHEAD,
     )
 
     @app.get("/v1/health")
@@ -102,13 +102,6 @@ def create_app(
         mode: ModeQuery = AnalysisMode.DUAL_AGENT,
     ) -> AnalysisOut:
         return analysis.analyze_upload(file.file, file.filename or "upload", mode)
-
-    @app.get("/v1/hashes/{sha256}")
-    def by_hash(
-        sha256: Annotated[str, Path(pattern=SHA256_PATTERN)],
-        mode: ModeQuery = AnalysisMode.MODEL_ONLY,
-    ) -> AnalysisOut:
-        return analysis.analyze_hash(sha256, mode)
 
     @app.get("/v1/links")
     def link_status() -> LinkStatusOut:

@@ -15,11 +15,10 @@ from pydantic import SecretStr
 from ransomaware.api import create_app
 from ransomaware.config import Settings
 from ransomaware.dynamic import LocalReportStore
-from ransomaware.evidence_store import EvidenceStore
 from ransomaware.ingest import SampleResolver
 from ransomaware.pipeline import AnalysisPipeline
 from ransomaware.static import StaticAnalyzer
-from tests.conftest import make_evidence, sign_in
+from tests.conftest import sign_in
 
 PAYLOAD = b"sentetik test icerigi, PE degil"
 
@@ -91,28 +90,6 @@ def test_api_key_required_when_configured(settings: Settings) -> None:
     ok = client.get("/v1/health", headers={"X-API-Key": "test-anahtar"})
     assert ok.status_code == 200
     assert ok.json()["auth_required"] is True
-
-
-def test_hash_lookup(settings: Settings) -> None:
-    client = _client(settings)
-    evidence = make_evidence(probability=None)
-    sha = evidence.sample.sha256
-
-    missing = client.get(f"/v1/hashes/{sha}")
-    assert missing.status_code == 404
-
-    EvidenceStore(settings.evidence_dir).put(evidence)
-    found = client.get(f"/v1/hashes/{sha.upper()}")
-    assert found.status_code == 200
-    body = found.json()
-    assert body["sha256"] == sha
-    assert [f["id"] for f in body["findings"]] == ["S-recovery_inhibition"]
-    assert "evidence" not in body["findings"][0]  # dosyadan çıkan ham dizgiler gönderilmez
-
-
-@pytest.mark.parametrize("bad", ["abc", "z" * 64, "0" * 63])
-def test_hash_lookup_rejects_malformed(settings: Settings, bad: str) -> None:
-    assert _client(settings).get(f"/v1/hashes/{bad}").status_code == 422
 
 
 def test_detailed_scan_works_without_agents(settings: Settings) -> None:
@@ -341,6 +318,13 @@ def test_declared_size_over_limit_is_rejected(settings: Settings) -> None:
     small = settings.model_copy(update={"max_file_bytes": 8})
     headers = {**_raw_session(small), "content-length": "999999"}
     assert _call_raw(create_app(small), headers, chunks=2)[0] == 413
+
+
+def test_only_uploads_may_be_large(settings: Settings) -> None:
+    client = _client(settings)
+    big = b'{"x": "' + b"a" * (17 * 1024 * 1024) + b'"}'
+    for path in ("/v1/chat", "/v1/history", "/v1/links"):
+        assert client.post(path, content=big).status_code == 413
 
 
 def test_empty_key_in_environment_means_no_key(monkeypatch: pytest.MonkeyPatch) -> None:

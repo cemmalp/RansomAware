@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import httpx
@@ -64,7 +66,6 @@ def test_wrong_name_and_wrong_password_look_the_same(
     [
         ("post", "/v1/analyze"),
         ("post", "/v1/chat"),
-        ("get", "/v1/hashes/" + "a" * 64),
         ("get", "/v1/downloads"),
         ("post", "/v1/downloads"),
         ("get", "/v1/history?kind=scan"),
@@ -283,6 +284,29 @@ def test_lock_is_reported(store: AccountStore) -> None:
     with pytest.raises(LoginLockedError):
         store.login("yok", "yanlis-parola")
     assert store.login("ayse", "dogru-parola") is not None  # diğer hesaplar etkilenmez
+
+
+def test_simultaneous_guesses_cannot_pass_the_limit(store: AccountStore) -> None:
+    together = threading.Barrier(20)
+
+    def guess(i: int) -> bool:
+        together.wait()
+        try:
+            store.login("ayse", f"yanlis-parola-{i}")
+        except LoginLockedError:
+            return False
+        return True
+
+    with ThreadPoolExecutor(20) as pool:
+        assert sum(pool.map(guess, range(20))) == 5
+
+
+def test_correct_password_resets_the_attempts(store: AccountStore) -> None:
+    opened = store.login("ayse", "dogru-parola")
+    assert opened is not None
+    for _ in range(10):  # yeni parola zayıf olsa da şu anki parola doğru
+        with pytest.raises(AccountError, match="karakter"):
+            store.change_password(opened[1], "dogru-parola", "kisa")
 
 
 def test_demo_accounts_work_only_locally(

@@ -3,19 +3,19 @@
 Uç noktalar:
 * ``GET  /v1/health``             : sunucu ve model durumu
 * ``POST /v1/analyze``            : dosya yükle (multipart ``file``) ve analiz et
-* ``GET  /v1/hashes/{sha256}``    : yalnızca özet değeriyle, daha önce incelenmiş dosyanın sonucu
 * ``POST /v1/chat``               : taranmış bir dosya hakkında sohbet asistanına soru sor
 * ``GET/POST /v1/downloads``      : İndirilenler klasörünün izlenmesi (Auto Watch)
-* ``POST /v1/login``, ``/v1/logout`` : oturum aç, oturumu kapat
+* ``GET/POST /v1/links``          : bağlantıdaki dosyayı sanal makinede incele
+* ``POST /v1/links/prepare``      : sanal makineyi önceden aç
+* ``POST /v1/register``, ``/v1/login``, ``/v1/logout``, ``/v1/password`` : hesap ve oturum
 * ``GET/POST/DELETE /v1/history`` : giriş yapan kullanıcının kendi geçmişi
 
 Güvenlik ilkeleri:
 * Yüklenen dosya **çalıştırılmaz**; karantinaya uzantısız ve salt okunur yazılır, analiz
   bitince silinir. Böylece klasör taramasında kişisel dosyalar sunucuda birikmez.
-* URL ile analiz API'de bilinçli olarak yoktur: sunucunun istemci adına rastgele adreslere
-  istek atması (SSRF) istenmez.
+* Bağlantıdaki dosyayı sunucu indirmez; yerel ağa ulaşamayan sanal makine indirir (SSRF'e karşı).
 * Yanıtta sunucu üzerindeki dosya yolları ve dosyadan çıkarılan ham dizgiler yer almaz.
-* ``health`` ve ``login`` dışındaki her istek oturum ister; geçmiş sorguları her zaman
+* ``health``, ``login`` ve ``register`` dışındaki her istek oturum ister; geçmiş sorguları her zaman
   oturumdaki kullanıcıyla sınırlıdır.
 * Parolası depoda yazılı örnek hesaplar yalnızca yerel sunucuda çalışır.
 * ``RANSOMAWARE_API_KEY`` ayarlıysa her istekte ``X-API-Key`` başlığı gerekir.

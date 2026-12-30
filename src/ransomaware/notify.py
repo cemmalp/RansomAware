@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+from pathlib import Path
 from typing import Protocol
 
 from ransomaware.log import get_logger
@@ -19,6 +20,16 @@ log = get_logger(__name__)
 
 _MAX_TITLE = 60
 _MAX_TEXT = 220
+
+# Yalnızca adıyla çağrılırsa Windows önce bulunulan klasöre bakar: İndirilenler'e inmiş sahte bir
+# ``powershell.exe`` bildirim gösterilirken çalışırdı.
+_POWERSHELL = str(
+    Path(os.environ.get("SYSTEMROOT", r"C:\Windows"))
+    / "System32"
+    / "WindowsPowerShell"
+    / "v1.0"
+    / "powershell.exe"
+)
 
 # Değişken içermeyen sabit betik; başlık ve metin yalnızca $env üzerinden okunur.
 TOAST_SCRIPT = r"""
@@ -49,7 +60,7 @@ class WindowsToastNotifier:
         }
         try:
             done = subprocess.run(  # noqa: S603 - sabit komut, kullanıcı verisi yalnızca ortamda
-                ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", TOAST_SCRIPT],  # noqa: S607
+                [_POWERSHELL, "-NoProfile", "-NonInteractive", "-Command", TOAST_SCRIPT],
                 env=env,
                 capture_output=True,
                 timeout=20,

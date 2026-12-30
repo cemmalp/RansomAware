@@ -1,4 +1,4 @@
-"""Dosya ve özet değeriyle analiz isteklerinin işlenmesi."""
+"""Analiz isteklerinin işlenmesi."""
 
 from __future__ import annotations
 
@@ -50,15 +50,6 @@ class AnalysisService:
                 raise HTTPException(413, str(exc)) from exc
             result = pipeline.decide(pipeline.collect_evidence_for(sample), effective)
         self._remember(result.evidence)
-        return _respond(result, mode, notes)
-
-    def analyze_hash(self, sha256: str, mode: AnalysisMode) -> AnalysisOut:
-        evidence = self._known.get(sha256.lower())
-        if evidence is None:
-            # Kayıt yokluğu "güvenli" anlamına gelmez; istemci dosyayı yüklemelidir.
-            raise HTTPException(404, "Bu özet değeri için kayıt yok; dosyayı yükleyerek inceleyin.")
-        pipeline, effective, notes = self._pipeline_for(mode)
-        result = pipeline.decide(pipeline.with_prediction(evidence), effective)
         return _respond(result, mode, notes)
 
     def analyze_evidence(self, evidence: Evidence, mode: AnalysisMode) -> AnalysisOut:

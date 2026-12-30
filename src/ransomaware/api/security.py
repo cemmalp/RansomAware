@@ -26,6 +26,10 @@ LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "[::1]", "10.0.2.2"})
 # Giriş yapmadan ulaşılabilen uçlar; gövdeleri de küçük tutulur.
 _OPEN_PATHS = frozenset({"/v1/health", "/v1/login", "/v1/register"})
 _OPEN_MAX_BODY = 8 * 1024
+# Dosya yalnızca buraya yüklenir. Diğer uçların gövdesi belleğe alınır, bu yüzden sınırı küçüktür;
+# en büyük geçmiş kaydı yine sığar.
+_UPLOAD_PATH = "/v1/analyze"
+_JSON_MAX_BODY = 16 * 1024 * 1024
 
 _TOO_LARGE = "Dosya boyut sınırını aşıyor."
 # Reddedilen isteğin kalanı bu süre boyunca okunup atılır; yoksa bağlantı kopar ve istemci
@@ -43,13 +47,13 @@ class Gatekeeper:
         api_key: SecretStr | None,
         local_only: bool,
         session: Callable[[str], Session | None],
-        max_body: int,
+        max_upload: int,
     ) -> None:
         self._app = app
         self._key = api_key
         self._local_only = local_only
         self._session = session
-        self._max_body = max_body
+        self._max_upload = max_upload
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -57,7 +61,7 @@ class Gatekeeper:
             return
         headers = Headers(scope=scope)
         is_open = scope["path"] in _OPEN_PATHS
-        max_body = _OPEN_MAX_BODY if is_open else self._max_body
+        max_body = self._body_limit(scope["path"])
         refusal = self._refusal(headers, max_body)
         if refusal is not None:
             await _refuse(*refusal, scope, receive, send)
@@ -73,6 +77,11 @@ class Gatekeeper:
                 return
             scope.setdefault("state", {})["session"] = session
         await self._app(scope, _limited(receive, max_body), send)
+
+    def _body_limit(self, path: str) -> int:
+        if path in _OPEN_PATHS:
+            return _OPEN_MAX_BODY
+        return self._max_upload if path == _UPLOAD_PATH else _JSON_MAX_BODY
 
     def _refusal(self, headers: Headers, max_body: int) -> tuple[int, str] | None:
         if "origin" in headers:

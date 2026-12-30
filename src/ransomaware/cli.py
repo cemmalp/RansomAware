@@ -12,6 +12,7 @@ ransomaware users add | demo | list | remove
 
 from __future__ import annotations
 
+import os
 import time
 from pathlib import Path
 from typing import Annotated
@@ -57,6 +58,8 @@ _register_subcommands()
 @app.callback()
 def _main(verbose: Annotated[bool, typer.Option("--verbose", "-v")] = False) -> None:
     load_dotenv()
+    # Windows, adıyla çağrılan programı (ör. VBoxManage) bulunulan klasörde aramasın.
+    os.environ["NODEFAULTCURRENTDIRECTORYINEXEPATH"] = "1"
     configure_logging("DEBUG" if verbose else "INFO")
 
 
